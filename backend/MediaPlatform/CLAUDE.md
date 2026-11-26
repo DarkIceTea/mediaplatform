@@ -12,10 +12,15 @@ Keep this pattern for any new service.
 - **MinIO** (`Services/MinioStorageService.cs`, AWS S3 SDK, `ForcePathStyle`, bucket `media-platform`): `Minio:Endpoint` is the address the service uses to talk to MinIO (in k8s: `http://minio:9000`); `Minio:PublicEndpoint` is the address used to build URLs the browser loads (in k8s: `http://localhost:9000`). Both default to `http://localhost:9000`. Never put the internal endpoint in URLs returned to clients.
 - **FFmpeg** (`Program.cs`): on Windows, `Xabe.FFmpeg.Downloader` downloads binaries into `<BaseDirectory>/ffmpeg` on first run; elsewhere it uses `/usr/bin`, so Linux images must install `ffmpeg` there.
 - **500 MB uploads** need the limit raised at every hop: Gateway Kestrel `MaxRequestBodySize`, Media.Api Kestrel `MaxRequestBodySize` + `FormOptions.MultipartBodyLengthLimit`, and `[RequestSizeLimit]` on `VideosController` upload. Change all of them together.
-- **MassTransit 8.\*** with two transports, chosen by the `messaging` connection string:
-  - RabbitMQ (default/local): `ConfigureEndpoints(context)`, retry 3 × 5s.
-  - Azure Service Bus **Basic tier** (string contains `servicebus.windows.net`): Basic has queues only, no topics, so the receive endpoint `video-processing` sets `ConfigureConsumeTopology = false`, and the controller must **send** to `queue:video-processing` via `ISendEndpointProvider`. Don't switch to `Publish` (publishing needs topics).
-  - Flow: upload → temp file → `VideoUploadedEvent` → `ProcessVideoConsumer` (thumbnail + duration via Xabe.FFmpeg) → status Processing → Ready/Failed.
+- **MinIO buckets**: `media-platform` is public-read (final videos, thumbnails, images); `media-uploads` is **private** staging for raw video uploads. Never put raw uploads in the public bucket.
+- **MassTransit 8.\*** with two transports, chosen by the `messaging` connection string (RabbitMQ by default/locally; Azure Service Bus **Basic tier** when it contains `servicebus.windows.net`). Both use the same setup:
+  - The consumer endpoint is registered once with the explicit name `MessagingQueues.VideoProcessing` (`video-processing`) and `ConfigureConsumeTopology = false`; both transports call `ConfigureEndpoints(context)`. Basic tier has queues only, no topics, so the controller must **send** to `queue:video-processing` via `ISendEndpointProvider`. Don't switch to `Publish` (publishing needs topics).
+  - Retry is set on the consumer (`ProcessVideoConsumer.RetryLimit` × `RetryInterval`, currently 3 × 5s). The consumer reads `context.GetRetryAttempt()` to know when it is on the last attempt, so keep the two in sync through those constants.
+- **Video pipeline** (designed so any replica can process any upload):
+  1. `VideosController.UploadVideo` streams the file to `media-uploads/{videoId}{ext}`, then saves the `Video` row (Processing), then sends `VideoUploadedEvent(VideoId, StorageKey, OriginalFileName, ContentType)`. Never put local file paths in messages.
+  2. `ProcessVideoConsumer` skips videos that are no longer Processing (idempotent), downloads the raw file into a per-attempt temp dir, extracts duration and a thumbnail (Xabe.FFmpeg), uploads both to the public bucket, sets Ready, and deletes the raw object.
+  3. On failure it rethrows (retry) until the last attempt, then sets Failed, deletes the raw object and does **not** rethrow. A shutdown cancellation is rethrown untouched, so the message is redelivered.
+  - Known gap: the DB save and the message send in the controller are not atomic (a crash in between leaves a video stuck in Processing). The fix would be the MassTransit EF Core transactional outbox.
 
 ## Gateway rate limiting
 Policies are defined in `MediaPlatform.Gateway/Program.cs` and assigned per route via `RateLimiterPolicy` in `appsettings.json`, partitioned by client IP and returning 429 with a JSON body:
