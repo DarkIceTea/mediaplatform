@@ -54,6 +54,15 @@ builder.Services.AddMassTransit(x =>
     if (connectionString != null && connectionString.Contains("servicebus.windows.net"))
     {
         // Azure Service Bus (Basic tier: queues only)
+        // The message lock is held for the whole processing time (including in-memory retries).
+        // Processing a 500 MB video up to RetryLimit + 1 times can outlast the default auto-renew window;
+        // if the lock is lost, completion fails and Service Bus redelivers the message.
+        x.AddConfigureEndpointsCallback((_, _, endpoint) =>
+        {
+            if (endpoint is IServiceBusReceiveEndpointConfigurator sb)
+                sb.MaxAutoRenewDuration = TimeSpan.FromMinutes(30);
+        });
+
         x.UsingAzureServiceBus((context, cfg) =>
         {
             cfg.Host(connectionString);
