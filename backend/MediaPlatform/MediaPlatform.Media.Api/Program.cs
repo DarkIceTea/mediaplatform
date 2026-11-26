@@ -2,6 +2,7 @@ using System.Text;
 using MassTransit;
 using MediaPlatform.Media.Api.Consumers;
 using MediaPlatform.Media.Api.Data;
+using MediaPlatform.Media.Api.Messages;
 using MediaPlatform.Media.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
@@ -36,32 +37,35 @@ builder.Services.AddScoped<IFileStorageService, MinioStorageService>();
 
 builder.Services.AddMassTransit(x =>
 {
-  
-    x.AddConsumer<ProcessVideoConsumer>();
+    // One explicit queue for both transports. The controller Sends to it directly, and
+    // consume topology is off because Azure Service Bus Basic tier has no topics.
+    // Retry lives on the consumer so it uses the same limit the consumer checks
+    // to decide when to mark a video as Failed.
+    x.AddConsumer<ProcessVideoConsumer>(c =>
+            c.UseMessageRetry(r => r.Interval(ProcessVideoConsumer.RetryLimit, ProcessVideoConsumer.RetryInterval)))
+        .Endpoint(e =>
+        {
+            e.Name = MessagingQueues.VideoProcessing;
+            e.ConfigureConsumeTopology = false;
+        });
 
     var connectionString = builder.Configuration.GetConnectionString("messaging");
 
-    //Service bus azure
     if (connectionString != null && connectionString.Contains("servicebus.windows.net"))
     {
+        // Azure Service Bus (Basic tier: queues only)
         x.UsingAzureServiceBus((context, cfg) =>
         {
             cfg.Host(connectionString);
-            
-            cfg.ReceiveEndpoint("video-processing", e =>
-            {
-                e.ConfigureConsumeTopology = false; 
-                e.ConfigureConsumer<ProcessVideoConsumer>(context);
-            });
+            cfg.ConfigureEndpoints(context);
         });
     }
     else
     {
-        //RabbitMq
+        // RabbitMQ (local / default)
         x.UsingRabbitMq((context, cfg) =>
         {
             cfg.Host(connectionString);
-            cfg.UseMessageRetry(r => r.Interval(3, TimeSpan.FromSeconds(5)));
             cfg.ConfigureEndpoints(context);
         });
     }
