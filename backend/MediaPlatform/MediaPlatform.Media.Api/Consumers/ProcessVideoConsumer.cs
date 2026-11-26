@@ -9,6 +9,10 @@ namespace MediaPlatform.Media.Api.Consumers;
 
 public class ProcessVideoConsumer : IConsumer<VideoUploadedEvent>
 {
+    /// <summary>Number of retries after the first attempt (total attempts = RetryLimit + 1).</summary>
+    public const int RetryLimit = 3;
+    public static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(5);
+
     private readonly MediaDbContext _dbContext;
     private readonly IFileStorageService _fileStorage;
     private readonly ILogger<ProcessVideoConsumer> _logger;
@@ -26,47 +30,107 @@ public class ProcessVideoConsumer : IConsumer<VideoUploadedEvent>
     public async Task Consume(ConsumeContext<VideoUploadedEvent> context)
     {
         var message = context.Message;
-        _logger.LogInformation("[RabbitMQ] Recieve task to process video: {VideoId}", message.VideoId);
+        var ct = context.CancellationToken;
+        var attempt = context.GetRetryAttempt();
 
-        var video = await _dbContext.Videos.FindAsync(message.VideoId);
-        if (video == null) return;
+        _logger.LogInformation("Processing video {VideoId} (attempt {Attempt}/{Total})", message.VideoId, attempt + 1, RetryLimit + 1);
 
-        var thumbnailTemp = Path.Combine(Path.GetTempPath(), $"{message.VideoId}_thumb.jpg");
+        var video = await _dbContext.Videos.FindAsync([message.VideoId], ct);
+        if (video == null)
+        {
+            _logger.LogWarning("Video {VideoId} not found, discarding raw upload", message.VideoId);
+            await TryDeleteRawAsync(message.StorageKey);
+            return;
+        }
+
+        // Idempotency: a redelivered message for an already processed video is a no-op.
+        if (video.Status != VideoStatus.Processing)
+        {
+            _logger.LogInformation("Video {VideoId} already in state {Status}, skipping", video.Id, video.Status);
+            return;
+        }
+
+        // Per-attempt working directory: every retry starts from a fresh copy of the raw file.
+        var workDir = Path.Combine(Path.GetTempPath(), "video-processing", $"{message.VideoId:N}-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(workDir);
+        var inputPath = Path.Combine(workDir, "input" + Path.GetExtension(message.OriginalFileName));
+        var thumbnailPath = Path.Combine(workDir, "thumb.jpg");
 
         try
         {
-            var mediaInfo = await FFmpeg.GetMediaInfo(message.TempFilePath);
+            await _fileStorage.DownloadRawToFileAsync(message.StorageKey, inputPath, ct);
+
+            var mediaInfo = await FFmpeg.GetMediaInfo(inputPath, ct);
             video.DurationSeconds = mediaInfo.Duration.TotalSeconds;
 
             var snapshotTime = TimeSpan.FromSeconds(Math.Min(1, video.DurationSeconds));
-            var conversion = await FFmpeg.Conversions.FromSnippet.Snapshot(message.TempFilePath, thumbnailTemp, snapshotTime);
-            await conversion.Start(context.CancellationToken);
+            var conversion = await FFmpeg.Conversions.FromSnippet.Snapshot(inputPath, thumbnailPath, snapshotTime);
+            await conversion.Start(ct);
 
-            await using (var thumbStream = File.OpenRead(thumbnailTemp))
+            await using (var thumbStream = File.OpenRead(thumbnailPath))
             {
                 video.ThumbnailUrl = await _fileStorage.UploadFileAsync(thumbStream, $"{message.VideoId}.jpg", "image/jpeg");
             }
 
-            await using (var videoStream = File.OpenRead(message.TempFilePath))
+            await using (var videoStream = File.OpenRead(inputPath))
             {
-                video.VideoUrl = await _fileStorage.UploadFileAsync(videoStream, message.OriginalFileName, "video/mp4");
+                var contentType = string.IsNullOrWhiteSpace(message.ContentType) ? "video/mp4" : message.ContentType;
+                video.VideoUrl = await _fileStorage.UploadFileAsync(videoStream, message.OriginalFileName, contentType);
             }
 
             video.Status = VideoStatus.Ready;
-            _logger.LogInformation("✅ [RabbitMQ] Video {VideoId} successful loaded!", video.Id);
+            await _dbContext.SaveChangesAsync(ct);
+
+            await TryDeleteRawAsync(message.StorageKey);
+            _logger.LogInformation("Video {VideoId} processed successfully", video.Id);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Host is shutting down: not a processing failure. The message is returned
+            // to the queue and the raw file is still in storage, so another instance resumes it.
+            throw;
+        }
+        catch (Exception ex) when (attempt < RetryLimit)
+        {
+            _logger.LogWarning(ex, "Processing video {VideoId} failed on attempt {Attempt}, will retry", video.Id, attempt + 1);
+            throw;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "❌ [RabbitMQ] Error video processing {VideoId}", video.Id);
+            // Last attempt: record the failure and clean up. Not rethrown — the raw file is gone,
+            // so moving the message to the error queue would leave something that can never succeed.
+            _logger.LogError(ex, "Processing video {VideoId} failed after {Total} attempts", video.Id, RetryLimit + 1);
             video.Status = VideoStatus.Failed;
-            throw; 
+            await _dbContext.SaveChangesAsync(CancellationToken.None);
+            await TryDeleteRawAsync(message.StorageKey);
         }
         finally
         {
-            if (File.Exists(message.TempFilePath)) File.Delete(message.TempFilePath);
-            if (File.Exists(thumbnailTemp)) File.Delete(thumbnailTemp);
+            TryDeleteDirectory(workDir);
+        }
+    }
 
-            await _dbContext.SaveChangesAsync();
+    private async Task TryDeleteRawAsync(string storageKey)
+    {
+        try
+        {
+            await _fileStorage.DeleteRawAsync(storageKey, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to delete raw upload {StorageKey}", storageKey);
+        }
+    }
+
+    private void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to clean up working directory {Path}", path);
         }
     }
 }

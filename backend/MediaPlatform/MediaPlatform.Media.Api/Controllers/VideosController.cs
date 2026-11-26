@@ -15,13 +15,14 @@ namespace MediaPlatform.Media.Api.Controllers;
 public class VideosController : ControllerBase
 {
     private readonly MediaDbContext _context;
-    private readonly IPublishEndpoint _publishEndpoint;
     private readonly ISendEndpointProvider _sendEndpointProvider;
-    public VideosController(MediaDbContext context, IPublishEndpoint publishEndpoint,  ISendEndpointProvider sendEndpointProvider)
+    private readonly IFileStorageService _fileStorage;
+
+    public VideosController(MediaDbContext context, ISendEndpointProvider sendEndpointProvider, IFileStorageService fileStorage)
     {
         _context = context;
-        _publishEndpoint = publishEndpoint;
         _sendEndpointProvider = sendEndpointProvider;
+        _fileStorage = fileStorage;
     }
 
     [HttpGet]
@@ -75,12 +76,6 @@ public class VideosController : ControllerBase
         var userName = User.FindFirstValue(ClaimTypes.Name) ?? "";
         var displayName = User.FindFirstValue("displayName") ?? userName;
 
-        var tempFilePath = Path.GetTempFileName();
-        await using (var stream = new FileStream(tempFilePath, FileMode.Create))
-        {
-            await request.File.CopyToAsync(stream);
-        }
-
         var video = new Video
         {
             Title = request.Title,
@@ -91,11 +86,21 @@ public class VideosController : ControllerBase
             Status = VideoStatus.Processing
         };
 
+        // 1. Stage the raw file in shared object storage (not on this pod's disk),
+        //    so any consumer instance can pick it up, and it survives restarts/retries.
+        var storageKey = $"{video.Id}{Path.GetExtension(request.File.FileName)}";
+        await using (var stream = request.File.OpenReadStream())
+        {
+            await _fileStorage.UploadRawAsync(stream, storageKey, request.File.ContentType, HttpContext.RequestAborted);
+        }
+
+        // 2. Persist the row only after the file is safely stored.
         _context.Videos.Add(video);
         await _context.SaveChangesAsync();
 
-        var sendEndpoint = await _sendEndpointProvider.GetSendEndpoint(new Uri("queue:video-processing"));
-        await sendEndpoint.Send(new VideoUploadedEvent(video.Id, tempFilePath, request.File.FileName));
+        // 3. Hand off to the processing queue.
+        var sendEndpoint = await _sendEndpointProvider.GetSendEndpoint(new Uri($"queue:{MessagingQueues.VideoProcessing}"));
+        await sendEndpoint.Send(new VideoUploadedEvent(video.Id, storageKey, request.File.FileName, request.File.ContentType));
 
         return Accepted(new { id = video.Id, message = "Video send to Queue and processing" });
     }
