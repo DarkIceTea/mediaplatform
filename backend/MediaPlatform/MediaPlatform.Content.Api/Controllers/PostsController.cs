@@ -1,7 +1,9 @@
 using System.Security.Claims;
 using MediaPlatform.Content.Api.Common;
 using MediaPlatform.Content.Api.Data;
+using MassTransit;
 using MediaPlatform.Content.Api.Entities;
+using MediaPlatform.Content.Api.Messaging;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -15,11 +17,13 @@ public class PostsController : ControllerBase
 {
     private readonly ContentDbContext _context;
     private readonly IDistributedCache _cache;
+    private readonly ISendEndpointProvider _sendEndpointProvider;
 
-    public PostsController(ContentDbContext context, IDistributedCache cache)
+    public PostsController(ContentDbContext context, IDistributedCache cache, ISendEndpointProvider sendEndpointProvider)
     {
         _context = context;
         _cache = cache;
+        _sendEndpointProvider = sendEndpointProvider;
     }
 
     [HttpGet]
@@ -101,6 +105,8 @@ public class PostsController : ControllerBase
         };
 
         _context.Posts.Add(post);
+        // Outbox: sent before SaveChangesAsync, stored in the same transaction as the post.
+        await _sendEndpointProvider.SendPostIndexedAsync(post, likesCount: 0);
         await _context.SaveChangesAsync();
 
         await _cache.RemoveAsync("posts_feed_p1_s10");
@@ -119,24 +125,29 @@ public class PostsController : ControllerBase
 
         var existingLike = await _context.PostLikes
             .FirstOrDefaultAsync(l => l.PostId == id && l.UserId == userId);
+        var likesCount = await _context.PostLikes.CountAsync(l => l.PostId == id);
 
         bool isLiked;
         if (existingLike != null)
         {
             _context.PostLikes.Remove(existingLike);
             isLiked = false;
+            likesCount--;
         }
         else
         {
             _context.PostLikes.Add(new PostLike { PostId = id, UserId = userId });
             isLiked = true;
+            likesCount++;
         }
 
+        // The index keeps LikesCount for sorting by popularity. Two concurrent likes can leave it
+        // off by one until the next like or a --reindex; acceptable for a search ranking signal.
+        await _sendEndpointProvider.SendPostIndexedAsync(post, likesCount);
         await _context.SaveChangesAsync();
 
         await _cache.RemoveAsync($"post_{id}");
 
-        var likesCount = await _context.PostLikes.CountAsync(l => l.PostId == id);
         return Ok(new LikeStatusResponse(isLiked, likesCount));
     }
 }
