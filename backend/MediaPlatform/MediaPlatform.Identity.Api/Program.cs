@@ -2,6 +2,7 @@ using System.Text;
 using MediaPlatform.Identity.Api.Data;
 using MediaPlatform.Identity.Api.Entities;
 using MediaPlatform.Identity.Api.Services;
+using MediaPlatform.ServiceDefaults.Validation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -61,6 +62,7 @@ builder.Services.AddAuthentication(options =>
 
 builder.Services.AddAuthorization();
 builder.Services.AddControllers();
+builder.Services.AddRequestValidation(typeof(Program).Assembly);
 builder.Services.AddEndpointsApiExplorer();
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 500 * 1024 * 1024);
 

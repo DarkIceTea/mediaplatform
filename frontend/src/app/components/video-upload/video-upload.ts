@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { HttpEventType } from '@angular/common/http';
 import { VideoService } from '../../services/video.service';
+import { getErrorMessage } from '../../utils/http-error';
 
 @Component({
   selector: 'app-video-upload',
@@ -66,7 +67,7 @@ export class VideoUpload {
       },
       error: (err) => {
         console.error(err);
-        this.errorMessage = err.error || 'Failed to upload video';
+        this.errorMessage = getErrorMessage(err, 'Failed to upload video');
         this.isUploading.set(false);
       }
     });

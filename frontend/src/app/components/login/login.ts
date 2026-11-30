@@ -2,6 +2,7 @@ import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
+import { getErrorMessage } from '../../utils/http-error';
 
 @Component({
   selector: 'app-login',
@@ -29,7 +30,7 @@ export class Login {
 
     action$.subscribe({
       next: () => this.router.navigate(['/posts']),
-      error: (err) => this.errorMessage = err.error || 'Login failed'
+      error: (err) => this.errorMessage = getErrorMessage(err, this.isRegister ? 'Sign up failed' : 'Login failed')
     });
   }
 }

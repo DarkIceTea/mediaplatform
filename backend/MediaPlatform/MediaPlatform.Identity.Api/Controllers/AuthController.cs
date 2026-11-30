@@ -37,7 +37,12 @@ public class AuthController : ControllerBase
 
         var result = await _userManager.CreateAsync(user, request.Password);
         if (!result.Succeeded)
-            return BadRequest(result.Errors);
+        {
+            // Same 400 ValidationProblem shape as the FluentValidation filter.
+            foreach (var error in result.Errors)
+                ModelState.AddModelError(FieldFor(error.Code), error.Description);
+            return ValidationProblem(ModelState);
+        }
 
         var token = _jwtTokenService.GenerateToken(user);
         SetTokenCookie(token);
@@ -84,6 +89,15 @@ public class AuthController : ControllerBase
             user.CreatedAt
         });
     }
+
+    // Maps IdentityError codes (PasswordTooShort, DuplicateUserName, InvalidEmail, ...) to request fields.
+    private static string FieldFor(string identityErrorCode) => identityErrorCode switch
+    {
+        _ when identityErrorCode.StartsWith("Password") => "password",
+        _ when identityErrorCode.Contains("UserName") => "userName",
+        _ when identityErrorCode.Contains("Email") => "email",
+        _ => string.Empty
+    };
 
     private void SetTokenCookie(string token)
     {

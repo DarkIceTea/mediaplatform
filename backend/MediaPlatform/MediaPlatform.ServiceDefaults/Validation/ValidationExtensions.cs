@@ -13,6 +13,9 @@ public static class ValidationExtensions
     /// </summary>
     public static IServiceCollection AddRequestValidation(this IServiceCollection services, Assembly assembly)
     {
+        // One error per property: an empty email reports "must not be empty", not also "invalid email".
+        ValidatorOptions.Global.DefaultRuleLevelCascadeMode = CascadeMode.Stop;
+
         services.AddValidatorsFromAssembly(assembly);
         services.Configure<MvcOptions>(options => options.Filters.Add<ValidationFilter>());
         return services;
