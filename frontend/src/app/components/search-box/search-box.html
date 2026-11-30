@@ -1,0 +1,22 @@
+<form class="search-box" role="search" (submit)="$event.preventDefault(); submit()">
+  <input
+    type="search"
+    placeholder="Search posts, videos, people…"
+    aria-label="Search"
+    [value]="query()"
+    [attr.maxlength]="maxLength"
+    (input)="onInput($any($event.target).value)"
+    (focus)="open.set(true)"
+    (blur)="onBlur()"
+    (keydown.escape)="open.set(false)"
+  />
+  @if (open() && suggestions().length > 0) {
+    <ul class="suggestions">
+      @for (s of suggestions(); track s.type + s.id) {
+        <li (mousedown)="$event.preventDefault()" (click)="pick(s)">
+          <span class="icon">{{ icon(s.type) }}</span>{{ s.text }}
+        </li>
+      }
+    </ul>
+  }
+</form>

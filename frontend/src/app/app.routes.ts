@@ -9,6 +9,7 @@ import { VideoList } from './components/video-list/video-list';
 import { VideoUpload } from './components/video-upload/video-upload';
 import { VideoWatch } from './components/video-watch/video-watch';
 import { Chat } from './components/chat/chat';
+import { SearchResults } from './components/search-results/search-results';
 
 export const routes: Routes = [
   { path: '', redirectTo: 'posts', pathMatch: 'full' },
@@ -20,4 +21,5 @@ export const routes: Routes = [
   { path: 'videos/upload', component: VideoUpload, canActivate: [authGuard] },
   { path: 'videos/:id', component: VideoWatch },
   { path: 'chat', component: Chat, canActivate: [authGuard] },
+  { path: 'search', component: SearchResults },
 ];

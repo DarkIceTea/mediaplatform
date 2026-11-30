@@ -25,6 +25,10 @@ export class Chat implements OnInit, OnDestroy, AfterViewChecked {
   ngOnInit() {
     this.chatService.startConnection();
     this.loadUsers();
+
+    // Opened from search ("Message" on a person): the contact is already selected.
+    const preselected = this.chatService.activeUser();
+    if (preselected) this.chatService.loadHistory(preselected.id);
   }
 
   ngOnDestroy() {
