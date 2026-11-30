@@ -6,7 +6,9 @@ Every API `Program.cs` checks `args.Contains("--migrate")` right after `builder.
 dotnet run --project MediaPlatform.Media.Api -- --migrate          # same flag on Identity/Content/Chat
 dotnet ef migrations add <Name> --project MediaPlatform.Content.Api
 ```
-Keep this pattern for any new service.
+Keep this pattern for any new service. Related one-shot flags: `--reindex` (Content/Media/Identity, see Search.Api below) and `--init-indices` (Search.Api).
+
+For `dotnet ef migrations add`, Program.cs runs up to `Build()`, so set dummy env vars first: `ConnectionStrings__<db>`, `ConnectionStrings__messaging`, `JwtSettings__Secret` (no DB connection is made).
 
 ## Request validation (FluentValidation, no MediatR)
 - `ServiceDefaults/Validation`: `builder.Services.AddRequestValidation(typeof(Program).Assembly)` registers the assembly's validators and a global `ValidationFilter` that runs `IValidator<T>` for every action argument and returns 400 `ValidationProblemDetails` with camelCase keys. It also turns off MVC's implicit `[Required]` for non-nullable references (validators own "required") and sets `CascadeMode.Stop` per rule.
@@ -25,15 +27,15 @@ Keep this pattern for any new service.
   - Azure Service Bus: the message lock is held for the whole processing time, including in-memory retries, so `MaxAutoRenewDuration` is raised to 30 min via `AddConfigureEndpointsCallback`. RabbitMQ's equivalent limit (`consumer_timeout`, 30 min by default) is a server setting.
   - Retry is set on the consumer (`ProcessVideoConsumer.RetryLimit` × `RetryInterval`, currently 3 × 5s). The consumer reads `context.GetRetryAttempt()` to know when it is on the last attempt, so keep the two in sync through those constants.
 - **Video pipeline** (designed so any replica can process any upload):
-  1. `VideosController.UploadVideo` streams the file to `media-uploads/{videoId}{ext}`, then saves the `Video` row (Processing), then sends `VideoUploadedEvent(VideoId, StorageKey, OriginalFileName, ContentType)`. Never put local file paths in messages.
-  2. `ProcessVideoConsumer` skips videos that are no longer Processing (idempotent), downloads the raw file into a per-attempt temp dir, extracts duration and a thumbnail (Xabe.FFmpeg), uploads both to the public bucket, sets Ready, and deletes the raw object.
+  1. `VideosController.UploadVideo` streams the file to `media-uploads/{videoId}{ext}`, then sends `VideoUploadedEvent(VideoId, StorageKey, OriginalFileName, ContentType)` and saves the `Video` row (Processing) in one `SaveChangesAsync` through the EF Core bus outbox (see "Transactional outbox"). Never put local file paths in messages.
+  2. `ProcessVideoConsumer` skips videos that are no longer Processing (idempotent), downloads the raw file into a per-attempt temp dir, extracts duration and a thumbnail (Xabe.FFmpeg), uploads both to the public bucket, sets Ready, deletes the raw object, then sends `VideoIndexed` (outside the try, so a failed send never marks the video Failed). An already Ready video re-sends `VideoIndexed` on redelivery: that covers a crash between saving Ready and sending. There is deliberately no consumer outbox here: it would hold a DB transaction open for the whole download + FFmpeg run.
   3. On failure it rethrows (retry) until the last attempt, then sets Failed, deletes the raw object and does **not** rethrow. A shutdown cancellation is rethrown untouched, so the message is redelivered.
-  - Known gap: the DB save and the message send in the controller are not atomic (a crash in between leaves a video stuck in Processing). The fix would be the MassTransit EF Core transactional outbox.
 
 ## Gateway rate limiting
 Policies are defined in `MediaPlatform.Gateway/Program.cs` and assigned per route via `RateLimiterPolicy` in `appsettings.json`, partitioned by client IP and returning 429 with a JSON body:
 - `auth-policy`: sliding window, 10 req/min (auth routes)
 - `upload-policy`: fixed window, 3 req/min (uploads)
+- `search-policy`: token bucket, 30 tokens, +5 per 5 s (`/api/search/*`; suggest is called while typing)
 - `general-policy`: token bucket (everything else)
 
 Rejections are logged as warnings (category `Gateway.RateLimiting`). Outside Development the gateway runs `UseForwardedHeaders` (`X-Forwarded-For`, `ForwardLimit = 1`, any proxy trusted) so partitions use the real client IP behind nginx-ingress, not the ingress pod IP. It is off in Development because there the gateway is exposed directly and the header would be client-controlled.
@@ -43,3 +45,23 @@ Rejections are logged as warnings (category `Gateway.RateLimiting`). Outside Dev
 
 ## Chat.Api — SignalR with Redis backplane
 `AddSignalR().AddStackExchangeRedis(...)` lets hub messages reach users connected to any replica. Hub `/hubs/chat`: `SendMessage(receiverId, content)` → `ReceiveMessage` (receiver) / `MessageSent` (sender). The user list comes from Identity.Api over HTTP (`http://identity-api`).
+
+## Transactional outbox (MassTransit 8 EF Core)
+Content.Api, Media.Api and Identity.Api register `AddEntityFrameworkOutbox<TDbContext>(o => { o.UsePostgres(); o.UseBusOutbox(); })` and map `AddInboxStateEntity/AddOutboxMessageEntity/AddOutboxStateEntity` in their DbContext (migration `AddOutbox`).
+- **Send before `SaveChangesAsync`.** With the bus outbox, a Send through the scoped `ISendEndpointProvider` (in a controller) only adds an `OutboxMessage` to the DbContext; `SaveChangesAsync` commits it with the data, and a background service delivers it. A Send after `SaveChangesAsync` is never stored.
+- Inside a consumer, sends go through the `ConsumeContext` and are **not** outboxed (no consumer outbox is configured).
+- **Identity.Api** can't open an explicit transaction: Aspire's `AddNpgsqlDbContext` enables a retrying execution strategy that rejects user-initiated transactions. `Register` sets `user.Id` up front, sends `UserIndexed`, then `UserManager.CreateAsync` saves the user and the message in its single `SaveChangesAsync`.
+- `--reindex` (Content/Media/Identity) starts the bus and sends every row straight to `queue:search-indexing`, bypassing the outbox (read-only and idempotent, so just re-run it).
+
+## Search.Api — Elasticsearch read model
+- **Client**: `Aspire.Elastic.Clients.Elasticsearch` 13.3.0 → `Elastic.Clients.Elasticsearch` 8.19 (`AddElasticsearchClient("elasticsearch")`, adds a health check). AppHost uses `Aspire.Hosting.Elasticsearch` 13.3.0, the last published version (works with the 13.6 SDK).
+- **Messages** (`MediaPlatform.Contracts/Search`, matched by full type name, keep the namespace): `PostIndexed`, `VideoIndexed` (Ready videos only), `UserIndexed` (public profile only). Each one carries the whole document (upsert), so Search.Api never calls other services.
+- **Queue**: everything is *sent* to `search-indexing` (Azure Service Bus Basic has no topics, same rule as `video-processing`). The three consumers share that endpoint (`.Endpoint(e => e.Name = SearchQueues.Indexing)`, consume topology off), with retry 1/5/15/30 s.
+- **Ordering**: `SearchDocumentWriter` indexes with `version = OccurredAt.Ticks`, `version_type = external`. Elasticsearch answers 409 to an older version; that is logged and skipped, so redelivered or late messages can't overwrite newer data.
+- **Indices**: `Indexing/Mappings/*.json` (embedded resources, `"dynamic": "strict"`: an unknown field fails instead of being indexed). One physical index per type (`posts-v1`, ...) behind an alias (`posts`); code only uses aliases. Text fields are multi-fields: standard + `.ru` (russian) + `.en` (english); `title`/`displayName`/`userName` also have `.suggest` (`search_as_you_type`). Every document has a `type` keyword (`post`/`video`/`user`).
+- **Changing a mapping**: bump `Version` in `SearchIndices`, deploy, run `--init-indices` (creates `-v2`), reindex into it, then move the alias. `IndexInitializer` only creates missing aliases; it never migrates.
+- **Init**: `--init-indices` (k8s Job `search-index-init-job`) creates the indices and aliases if missing, idempotent and race-safe. In Development it also runs at startup.
+- **Query** (`Search/SearchService.cs`): `multi_match` `most_fields` with `fuzziness: AUTO` over all three aliases. The tab filter is a `post_filter` on `type`, so the `by_type` terms aggregation (tab counters) always counts all matches. Highlight uses `encoder: html` (user text is escaped by Elasticsearch, so the frontend may bind it with `[innerHTML]`). Suggest is `bool_prefix` over the `.suggest` subfields. Validation: `q` 2–100 chars, `page` ≤ 100, `pageSize` ≤ 50 (`from + size` must stay under 10 000).
+- **Not pushed on purpose**: video view counts (every `GetVideoById` would send a message); they catch up on the next like or `--reindex`. There are no delete/edit endpoints yet; adding one means sending an `...Indexed` (or a new `...Removed`) message.
+- **k8s**: `k8s/elasticsearch` (single node, `node.store.allow_mmap=false` so no `vm.max_map_count` initContainer is needed; security on, HTTP TLS off, ClusterIP only) and `k8s/rabbitmq`. Secrets: `.elasticsearch.secrets` (`ELASTIC_PASSWORD`), `.rabbitmq.secrets`, `.search-api.secrets` (`ConnectionStrings__elasticsearch=http://elastic:<pw>@elasticsearch:9200`, `ConnectionStrings__messaging`). Content/Media/Identity secrets also need `ConnectionStrings__messaging`.
+- **Local Docker Desktop/WSL2**: if the Elasticsearch container exits on start, run `wsl -d docker-desktop sysctl -w vm.max_map_count=262144`.

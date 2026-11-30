@@ -2033,7 +2033,225 @@
       ]
     },
     {
-      "name": "06 Logout",
+      "name": "06 Search",
+      "description": "Search.Api over Elasticsearch. The index is fed asynchronously (outbox -> RabbitMQ -> Search.Api), so the data created earlier in the run has had a few seconds to arrive. If these fail right after a cold start, rerun the folder.",
+      "item": [
+        {
+          "name": "Search - query too short",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('error on q', () => pm.expect(pm.response.json().errors).to.have.property('q'));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/search?q=a",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "a"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Search - page size too big",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('error on pageSize', () => pm.expect(pm.response.json().errors).to.have.property('pageSize'));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/search?q=postman&pageSize=500",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "postman"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "500"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Search run data",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('finds the post created in this run', () => pm.expect(body.items.some(i => i.type === 'post' && i.id === pm.collectionVariables.get('postId'))).to.be.true);",
+                  "pm.test('finds both users of this run', () => pm.expect(body.countsByType.user).to.be.at.least(2));",
+                  "pm.test('never exposes email', () => body.items.forEach(i => pm.expect(i.document).to.not.have.property('email')));",
+                  "pm.test('highlights matches', () => pm.expect(JSON.stringify(body.items.map(i => i.highlights))).to.include('<em>'));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/search?q={{runId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{runId}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Search run data - people tab",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('only users returned', () => body.items.forEach(i => pm.expect(i.type).to.eql('user')));",
+                  "pm.test('counters still include posts (post_filter)', () => pm.expect(body.countsByType.post).to.be.at.least(1));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/search?q={{runId}}&type=users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{runId}}"
+                },
+                {
+                  "key": "type",
+                  "value": "users"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Suggest - prefix",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const list = pm.response.json();",
+                  "pm.test('at most 5 suggestions', () => pm.expect(list.length).to.be.at.most(5));",
+                  "pm.test('suggestions have text', () => list.forEach(s => pm.expect(s.text).to.be.a('string').and.not.empty));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/search/suggest?q=Postman po",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "search",
+                "suggest"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "Postman po"
+                }
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Logout",
       "description": "",
       "item": [
         {
@@ -2086,7 +2304,7 @@
       ]
     },
     {
-      "name": "07 Rate limiting",
+      "name": "08 Rate limiting",
       "description": "Deliberately exceeds auth-policy (5/min) until the gateway answers 429. Runner only (uses setNextRequest). Leaves /api/auth blocked for ~1 minute.",
       "item": [
         {
