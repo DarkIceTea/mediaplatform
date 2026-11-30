@@ -31,10 +31,12 @@ CORS lives only in the gateway: `http://localhost:4200` with credentials. The fr
 - **Inter-service calls use Aspire service discovery names** (`http://identity-api`, etc.), both in gateway destinations and in `HttpClient` base addresses (Chat.Api → Identity.Api).
 - **Database per service**, no cross-service foreign keys: author data (`AuthorId`, `AuthorName`, `AuthorDisplayName`) is copied onto rows from JWT claims.
 - **New public endpoint/service**: add a gateway route + cluster (+ `RateLimiterPolicy`) and `.WithReference(...)` in AppHost; for a new service, also add a Dockerfile, a k8s folder + kustomization entry, a migration Job and a CI matrix entry.
+- **Request validation**: add a FluentValidation validator for each new request DTO in `<Service>/Validation/`; a new service calls `builder.Services.AddRequestValidation(typeof(Program).Assembly)` in `Program.cs`. Details in `backend/MediaPlatform/CLAUDE.md`.
 
 ## Critical constraints & version pins
 - All projects target `net10.0`; keep `Microsoft.AspNetCore.Authentication.JwtBearer` on `10.*`.
 - **MassTransit packages stay on `8.*`.** v9+ requires a commercial license key.
+- **No MediatR**: v13+ requires a commercial license too. Validation runs through a global MVC filter instead.
 - **Production/k8s migrations run only through the k8s `Job`s** (`k8s/jobs/*-migration-job.yaml`), which start the service image with `--migrate`. Startup auto-migration is Development-only; never enable it for multi-replica production pods.
 - Angular needs **Node 22+**. Never use `node:20-alpine` in Dockerfiles (`frontend/dockerfile` currently uses `node:alpine`).
 - k8s Jobs are immutable: `kubectl delete -f` them before re-applying.
