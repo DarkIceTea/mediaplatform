@@ -38,6 +38,16 @@ builder.Services.AddScoped<IFileStorageService, MinioStorageService>();
 
 builder.Services.AddMassTransit(x =>
 {
+    // Bus outbox: messages sent from controllers (scoped ISendEndpointProvider) are stored in the
+    // OutboxMessage table by SaveChangesAsync and delivered by a background service, so the Video
+    // row and its VideoUploadedEvent are saved atomically. Consumers are not affected: inside a
+    // consumer, sends go through the ConsumeContext (see ProcessVideoConsumer for why).
+    x.AddEntityFrameworkOutbox<MediaDbContext>(o =>
+    {
+        o.UsePostgres();
+        o.UseBusOutbox();
+    });
+
     // One explicit queue for both transports. The controller Sends to it directly, and
     // consume topology is off because Azure Service Bus Basic tier has no topics.
     // Retry lives on the consumer so it uses the same limit the consumer checks
@@ -118,6 +128,13 @@ if (args.Contains("--migrate"))
     var db = scope.ServiceProvider.GetRequiredService<MediaDbContext>();
     await db.Database.MigrateAsync();
     Console.WriteLine("✅ Migrations mediadb successfully applied!");
+    return;
+}
+
+if (args.Contains("--reindex"))
+{
+    Console.WriteLine("⏳ Sending all ready videos to the search index...");
+    await SearchIndexing.ReindexAsync(app.Services);
     return;
 }
 

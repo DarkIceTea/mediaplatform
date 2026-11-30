@@ -1,3 +1,4 @@
+using MassTransit;
 using MediaPlatform.Media.Api.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,6 +14,11 @@ public class MediaDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+
+        // MassTransit transactional outbox tables (messages are saved with the entity changes).
+        builder.AddInboxStateEntity();
+        builder.AddOutboxMessageEntity();
+        builder.AddOutboxStateEntity();
 
         builder.Entity<VideoLike>(entity =>
         {

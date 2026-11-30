@@ -93,13 +93,13 @@ public class VideosController : ControllerBase
             await _fileStorage.UploadRawAsync(stream, storageKey, request.File.ContentType, HttpContext.RequestAborted);
         }
 
-        // 2. Persist the row only after the file is safely stored.
+        // 2. Persist the row and hand off to the processing queue, atomically: with the EF Core
+        //    bus outbox, Send only stores the message, and SaveChangesAsync commits it together
+        //    with the row. A background service then delivers it to the broker.
         _context.Videos.Add(video);
-        await _context.SaveChangesAsync();
-
-        // 3. Hand off to the processing queue.
         var sendEndpoint = await _sendEndpointProvider.GetSendEndpoint(new Uri($"queue:{MessagingQueues.VideoProcessing}"));
         await sendEndpoint.Send(new VideoUploadedEvent(video.Id, storageKey, request.File.FileName, request.File.ContentType));
+        await _context.SaveChangesAsync();
 
         return Accepted(new { id = video.Id, message = "Video send to Queue and processing" });
     }
@@ -115,22 +115,27 @@ public class VideosController : ControllerBase
 
         var existingLike = await _context.VideoLikes
             .FirstOrDefaultAsync(l => l.VideoId == id && l.UserId == userId);
+        var likesCount = await _context.VideoLikes.CountAsync(l => l.VideoId == id);
 
         bool isLiked;
         if (existingLike != null)
         {
             _context.VideoLikes.Remove(existingLike);
             isLiked = false;
+            likesCount--;
         }
         else
         {
             _context.VideoLikes.Add(new VideoLike { VideoId = id, UserId = userId });
             isLiked = true;
+            likesCount++;
         }
 
+        // Outbox: stored with the like. Views are not pushed on every GetVideoById (too chatty);
+        // ViewsCount in the index catches up on the next like or --reindex.
+        await _sendEndpointProvider.SendVideoIndexedAsync(video, likesCount);
         await _context.SaveChangesAsync();
 
-        var likesCount = await _context.VideoLikes.CountAsync(l => l.VideoId == id);
         return Ok(new LikeStatusResponse(isLiked, likesCount));
     }
 }

@@ -3,6 +3,7 @@ using MediaPlatform.Media.Api.Data;
 using MediaPlatform.Media.Api.Entities;
 using MediaPlatform.Media.Api.Messages;
 using MediaPlatform.Media.Api.Services;
+using Microsoft.EntityFrameworkCore;
 using Xabe.FFmpeg;
 
 namespace MediaPlatform.Media.Api.Consumers;
@@ -43,10 +44,13 @@ public class ProcessVideoConsumer : IConsumer<VideoUploadedEvent>
             return;
         }
 
-        // Idempotency: a redelivered message for an already processed video is a no-op.
+        // Idempotency: a redelivered message for an already processed video does no work again.
+        // A Ready video still re-sends VideoIndexed: if the process died after saving Ready but
+        // before the send below, the message was never acked, so this redelivery completes it.
         if (video.Status != VideoStatus.Processing)
         {
             _logger.LogInformation("Video {VideoId} already in state {Status}, skipping", video.Id, video.Status);
+            await SendIndexedAsync(context, video, ct);
             return;
         }
 
@@ -108,6 +112,18 @@ public class ProcessVideoConsumer : IConsumer<VideoUploadedEvent>
         {
             TryDeleteDirectory(workDir);
         }
+
+        // Outside the try on purpose: a failed send must not mark a processed video as Failed.
+        // It throws, MassTransit retries, and the redelivery takes the "already Ready" path above.
+        // No consumer outbox here: it would keep a DB transaction open for the whole download +
+        // FFmpeg run. Save first, then send; an unacked message covers a crash in between.
+        await SendIndexedAsync(context, video, ct);
+    }
+
+    private async Task SendIndexedAsync(ConsumeContext context, Video video, CancellationToken ct)
+    {
+        var likesCount = await _dbContext.VideoLikes.CountAsync(l => l.VideoId == video.Id, ct);
+        await context.SendVideoIndexedAsync(video, likesCount);
     }
 
     private async Task TryDeleteRawAsync(string storageKey)
