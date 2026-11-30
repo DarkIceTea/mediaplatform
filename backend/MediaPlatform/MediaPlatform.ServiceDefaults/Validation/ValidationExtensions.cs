@@ -17,7 +17,13 @@ public static class ValidationExtensions
         ValidatorOptions.Global.DefaultRuleLevelCascadeMode = CascadeMode.Stop;
 
         services.AddValidatorsFromAssembly(assembly);
-        services.Configure<MvcOptions>(options => options.Filters.Add<ValidationFilter>());
+        services.Configure<MvcOptions>(options =>
+        {
+            options.Filters.Add<ValidationFilter>();
+            // Validators are the single source of "required" rules. Otherwise MVC's implicit [Required]
+            // on non-nullable properties answers first (PascalCase keys, other errors hidden).
+            options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
+        });
         return services;
     }
 }

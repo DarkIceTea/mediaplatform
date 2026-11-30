@@ -4,6 +4,7 @@ using MediaPlatform.Media.Api.Consumers;
 using MediaPlatform.Media.Api.Data;
 using MediaPlatform.Media.Api.Messages;
 using MediaPlatform.Media.Api.Services;
+using MediaPlatform.ServiceDefaults.Validation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -106,6 +107,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddAuthorization();
 builder.Services.AddControllers();
+builder.Services.AddRequestValidation(typeof(Program).Assembly);
 
 var app = builder.Build();
 

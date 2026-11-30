@@ -26,8 +26,9 @@ public class VideosController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetVideos([FromQuery] int page = 1, [FromQuery] int pageSize = 12)
+    public async Task<IActionResult> GetVideos([FromQuery] GetVideosQuery request)
     {
+        var (page, pageSize) = (request.Page, request.PageSize);
         var query = _context.Videos.AsNoTracking().Where(v => v.Status == VideoStatus.Ready).OrderByDescending(v => v.CreatedAt);
         var total = await query.CountAsync();
         var items = await query.Skip((page - 1) * pageSize).Take(pageSize)
@@ -70,8 +71,6 @@ public class VideosController : ControllerBase
     [RequestSizeLimit(500 * 1024 * 1024)]
     public async Task<IActionResult> UploadVideo([FromForm] UploadVideoRequest request)
     {
-        if (request.File == null || request.File.Length == 0) return BadRequest("file not provided");
-
         var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
         var userName = User.FindFirstValue(ClaimTypes.Name) ?? "";
         var displayName = User.FindFirstValue("displayName") ?? userName;
@@ -134,6 +133,12 @@ public class VideosController : ControllerBase
         var likesCount = await _context.VideoLikes.CountAsync(l => l.VideoId == id);
         return Ok(new LikeStatusResponse(isLiked, likesCount));
     }
+}
+
+public sealed class GetVideosQuery
+{
+    public int Page { get; init; } = 1;
+    public int PageSize { get; init; } = 12;
 }
 
 public record UploadVideoRequest(string Title, string? Description, IFormFile File);

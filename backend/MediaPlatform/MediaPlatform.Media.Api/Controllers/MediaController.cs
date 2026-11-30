@@ -14,13 +14,13 @@ public class MediaController : ControllerBase
 
     [Authorize]
     [HttpPost("upload-image")]
-    public async Task<IActionResult> UploadImage(IFormFile file)
+    public async Task<IActionResult> UploadImage([FromForm] UploadImageRequest request)
     {
-        if (file == null || file.Length == 0) return BadRequest("File not provided");
-        if (!file.ContentType.StartsWith("image/")) return BadRequest("Only image files are supported");
-
+        var file = request.File;
         await using var stream = file.OpenReadStream();
         var url = await _fileStorage.UploadFileAsync(stream, file.FileName, file.ContentType);
         return Ok(new { url });
     }
 }
+
+public record UploadImageRequest(IFormFile File);
