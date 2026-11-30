@@ -2,6 +2,7 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0-alpine AS build
 WORKDIR /src
 
 COPY ["MediaPlatform.ServiceDefaults/MediaPlatform.ServiceDefaults.csproj", "MediaPlatform.ServiceDefaults/"]
+COPY ["MediaPlatform.Contracts/MediaPlatform.Contracts.csproj", "MediaPlatform.Contracts/"]
 COPY ["MediaPlatform.Identity.Api/MediaPlatform.Identity.Api.csproj", "MediaPlatform.Identity.Api/"]
 RUN dotnet restore "MediaPlatform.Identity.Api/MediaPlatform.Identity.Api.csproj"
 
