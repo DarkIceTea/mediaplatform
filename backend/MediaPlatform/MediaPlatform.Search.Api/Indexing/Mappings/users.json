@@ -1,0 +1,15 @@
+{
+  "settings": { "number_of_shards": 1, "number_of_replicas": 0 },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "type": { "type": "keyword" },
+      "id": { "type": "keyword" },
+      "userName": { "type": "text", "fields": { "keyword": { "type": "keyword", "ignore_above": 256 }, "suggest": { "type": "search_as_you_type" } } },
+      "displayName": { "type": "text", "fields": { "keyword": { "type": "keyword", "ignore_above": 256 }, "suggest": { "type": "search_as_you_type" } } },
+      "avatarUrl": { "type": "keyword", "index": false },
+      "bio": { "type": "text", "fields": { "ru": { "type": "text", "analyzer": "russian" }, "en": { "type": "text", "analyzer": "english" } } },
+      "createdAt": { "type": "date" }
+    }
+  }
+}

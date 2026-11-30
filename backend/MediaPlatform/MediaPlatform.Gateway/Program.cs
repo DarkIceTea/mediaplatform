@@ -71,6 +71,20 @@ builder.Services.AddRateLimiter(options =>
         });
     });
     
+    // Search hits Elasticsearch on every keystroke (suggest), so it gets its own bucket:
+    // enough for typing with a 300 ms debounce, but it can't starve the general routes.
+    options.AddPolicy("search-policy", httpContext =>
+    {
+        var clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetTokenBucketLimiter(clientIp, _ => new TokenBucketRateLimiterOptions
+        {
+            TokenLimit = 30,
+            TokensPerPeriod = 5,
+            ReplenishmentPeriod = TimeSpan.FromSeconds(5),
+            QueueLimit = 0
+        });
+    });
+
     options.AddPolicy("general-policy", httpContext =>
     {
         var clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
