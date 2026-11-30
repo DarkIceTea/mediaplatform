@@ -1,6 +1,7 @@
 using System.Text;
 using MediaPlatform.Chat.Api.Data;
 using MediaPlatform.Chat.Api.Hubs;
+using MediaPlatform.ServiceDefaults.Validation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -50,6 +51,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddAuthorization();
 builder.Services.AddControllers();
+builder.Services.AddRequestValidation(typeof(Program).Assembly);
 
 var app = builder.Build();
 

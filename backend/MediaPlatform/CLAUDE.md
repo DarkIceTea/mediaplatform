@@ -8,6 +8,13 @@ dotnet ef migrations add <Name> --project MediaPlatform.Content.Api
 ```
 Keep this pattern for any new service.
 
+## Request validation (FluentValidation, no MediatR)
+- `ServiceDefaults/Validation`: `builder.Services.AddRequestValidation(typeof(Program).Assembly)` registers the assembly's validators and a global `ValidationFilter` that runs `IValidator<T>` for every action argument and returns 400 `ValidationProblemDetails` with camelCase keys. It also turns off MVC's implicit `[Required]` for non-nullable references (validators own "required") and sets `CascadeMode.Stop` per rule.
+- Validators live in `<Service>/Validation/`. Bind query strings to a DTO (`[FromQuery] GetPostsQuery`) and uploads to a `[FromForm]` record so the filter sees them; bare primitives and a bare `IFormFile` are not validated.
+- Keep validators pure (no DB calls); existence/ownership checks stay in the controller.
+- MVC filters don't run for SignalR: `ChatHub` calls its validator directly and throws `HubException`.
+- Don't add MediatR: v13+ needs a commercial license, like MassTransit 9.
+
 ## Media.Api
 - **MinIO** (`Services/MinioStorageService.cs`, AWS S3 SDK, `ForcePathStyle`, bucket `media-platform`): `Minio:Endpoint` is the address the service uses to talk to MinIO (in k8s: `http://minio:9000`); `Minio:PublicEndpoint` is the address used to build URLs the browser loads (in k8s: `http://localhost:9000`). Both default to `http://localhost:9000`. Never put the internal endpoint in URLs returned to clients.
 - **FFmpeg** (`Program.cs`): on Windows, `Xabe.FFmpeg.Downloader` downloads binaries into `<BaseDirectory>/ffmpeg` on first run; elsewhere it uses `/usr/bin`, so Linux images must install `ffmpeg` there.
