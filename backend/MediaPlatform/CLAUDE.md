@@ -32,9 +32,11 @@ Keep this pattern for any new service.
 
 ## Gateway rate limiting
 Policies are defined in `MediaPlatform.Gateway/Program.cs` and assigned per route via `RateLimiterPolicy` in `appsettings.json`, partitioned by client IP and returning 429 with a JSON body:
-- `auth-policy`: sliding window, 5 req/min (auth routes)
+- `auth-policy`: sliding window, 10 req/min (auth routes)
 - `upload-policy`: fixed window, 3 req/min (uploads)
 - `general-policy`: token bucket (everything else)
+
+Rejections are logged as warnings (category `Gateway.RateLimiting`). Outside Development the gateway runs `UseForwardedHeaders` (`X-Forwarded-For`, `ForwardLimit = 1`, any proxy trusted) so partitions use the real client IP behind nginx-ingress, not the ingress pod IP. It is off in Development because there the gateway is exposed directly and the header would be client-controlled.
 
 ## Content.Api — Redis cache-aside
 `builder.AddRedisDistributedCache("redis")` + `Common/DistributedCacheExtensions.cs` (`GetRecordAsync` / `SetRecordAsync`, default 5 min absolute TTL). Reads check the cache, then fall back to the DB and populate the cache; writes invalidate keys. Feed keys look like `posts_feed_p{page}_s{size}` and single posts `post_{id}`. The feed is cached for 2 min. `CreatePost` only removes `posts_feed_p1_s10`, so other pages stay stale for up to 2 min.

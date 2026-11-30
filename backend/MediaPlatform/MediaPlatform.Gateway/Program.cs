@@ -1,5 +1,6 @@
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 
 
@@ -34,8 +35,15 @@ builder.Services.AddRateLimiter(options =>
 
     options.OnRejected = async (context, token) =>
     {
-        context.HttpContext.Response.ContentType = "application/json";
-        await context.HttpContext.Response.WriteAsync(
+        var http = context.HttpContext;
+        var logger = http.RequestServices.GetRequiredService<ILoggerFactory>()
+            .CreateLogger("Gateway.RateLimiting");
+
+        logger.LogWarning("Rate limit exceeded: {Method} {Path} from {ClientIp}",
+            http.Request.Method, http.Request.Path, http.Connection.RemoteIpAddress);
+
+        http.Response.ContentType = "application/json";
+        await http.Response.WriteAsync(
             "{\"error\": \"Too many requests. Please wait a minute.\", \"status\": 429}",
             cancellationToken: token);
     };
@@ -45,7 +53,7 @@ builder.Services.AddRateLimiter(options =>
         var clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         return RateLimitPartition.GetSlidingWindowLimiter(clientIp, _ => new SlidingWindowRateLimiterOptions
         {
-            PermitLimit = 5,
+            PermitLimit = 10,
             Window = TimeSpan.FromMinutes(1),
             SegmentsPerWindow = 6, 
             QueueLimit = 0
@@ -76,11 +84,28 @@ builder.Services.AddRateLimiter(options =>
     });
 });
 
+// In k8s the gateway is a ClusterIP behind nginx-ingress, whose pod IP is dynamic:
+// trust any proxy but only the last hop (set by nginx), so clients can't spoof their IP
+// by prepending X-Forwarded-For values. Rate-limit partitions depend on this.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 builder.Services.AddReverseProxy()
     .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))
     .AddServiceDiscoveryDestinationResolver();
 
 var app = builder.Build();
+
+// Locally (Aspire) the gateway is exposed directly, so forwarded headers would be client-controlled.
+if (!app.Environment.IsDevelopment())
+{
+    app.UseForwardedHeaders();
+}
 
 app.MapDefaultEndpoints();
 
