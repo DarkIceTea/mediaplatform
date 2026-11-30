@@ -1,0 +1,13 @@
+resources:
+- statefulset.yaml
+- service.yaml
+
+generatorOptions:
+  disableNameSuffixHash: true
+
+# .rabbitmq.secrets (gitignored): RABBITMQ_DEFAULT_USER, RABBITMQ_DEFAULT_PASS.
+# The same credentials go into ConnectionStrings__messaging of every service that uses messaging.
+secretGenerator:
+- name: rabbitmq-secrets
+  envs:
+  - .rabbitmq.secrets

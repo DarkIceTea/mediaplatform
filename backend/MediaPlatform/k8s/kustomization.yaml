@@ -4,10 +4,13 @@ resources:
 - postgres
 - redis
 - minio
+- rabbitmq
+- elasticsearch
 - identity-api
 - media-api
 - content-api
 - chat-api
+- search-api
 - gateway
 - namespace.yaml
 - dashboard.yaml

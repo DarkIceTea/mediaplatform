@@ -93,6 +93,9 @@ jobs:
           - name: chat-api
             context: backend/MediaPlatform
             dockerfile: backend/MediaPlatform/MediaPlatform.Chat.Api/Dockerfile
+          - name: search-api
+            context: backend/MediaPlatform
+            dockerfile: backend/MediaPlatform/MediaPlatform.Search.Api/Dockerfile
           - name: gateway
             context: backend/MediaPlatform
             dockerfile: backend/MediaPlatform/MediaPlatform.Gateway/Dockerfile
