@@ -23,8 +23,9 @@ public class PostsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetPosts([FromQuery] int page = 1, [FromQuery] int pageSize = 10)
+    public async Task<IActionResult> GetPosts([FromQuery] GetPostsQuery request)
     {
+        var (page, pageSize) = (request.Page, request.PageSize);
         var cacheKey = $"posts_feed_p{page}_s{pageSize}";
 
         var cachedData = await _cache.GetRecordAsync<PagedPostsResponse>(cacheKey);
@@ -138,6 +139,12 @@ public class PostsController : ControllerBase
         var likesCount = await _context.PostLikes.CountAsync(l => l.PostId == id);
         return Ok(new LikeStatusResponse(isLiked, likesCount));
     }
+}
+
+public sealed class GetPostsQuery
+{
+    public int Page { get; init; } = 1;
+    public int PageSize { get; init; } = 10;
 }
 
 public record PagedPostsResponse(List<PostDto> Items, int TotalCount, int Page, int PageSize);

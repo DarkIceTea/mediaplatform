@@ -19,16 +19,14 @@ public class CommentsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetComments([FromQuery] Guid? postId, [FromQuery] Guid? videoId)
+    public async Task<IActionResult> GetComments([FromQuery] GetCommentsQuery request)
     {
         var query = _context.Comments.AsNoTracking().Where(c => c.ParentCommentId == null);
 
-        if (postId.HasValue)
-            query = query.Where(c => c.PostId == postId.Value);
-        else if (videoId.HasValue)
-            query = query.Where(c => c.VideoId == videoId.Value);
-        else
-            return BadRequest("Either postId or videoId must be specified");
+        // GetCommentsQueryValidator guarantees exactly one of PostId / VideoId.
+        query = request.PostId.HasValue
+            ? query.Where(c => c.PostId == request.PostId.Value)
+            : query.Where(c => c.VideoId == request.VideoId!.Value);
 
         var comments = await query
             .Include(c => c.Replies)
@@ -53,9 +51,6 @@ public class CommentsController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> CreateComment([FromBody] CreateCommentRequest request)
     {
-        if (string.IsNullOrWhiteSpace(request.Text))
-            return BadRequest("Comment text cannot be empty");
-
         var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
         var userName = User.FindFirstValue(ClaimTypes.Name) ?? "";
         var displayName = User.FindFirstValue("displayName") ?? userName;
@@ -83,6 +78,12 @@ public class CommentsController : ControllerBase
 
         return Ok(dto);
     }
+}
+
+public sealed class GetCommentsQuery
+{
+    public Guid? PostId { get; init; }
+    public Guid? VideoId { get; init; }
 }
 
 public record CreateCommentRequest(string Text, Guid? PostId, Guid? VideoId, Guid? ParentCommentId);

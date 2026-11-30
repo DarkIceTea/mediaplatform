@@ -43,7 +43,8 @@ export class Comments implements OnInit {
 
     this.commentService.createComment({
       text: this.newCommentText,
-      postId: this.postId()
+      postId: this.postId(),
+      videoId: this.videoId()
     }).subscribe({
       next: (created) => {
         this.comments.update(list => [created, ...list]);
@@ -58,6 +59,7 @@ export class Comments implements OnInit {
     this.commentService.createComment({
       text: this.replyText,
       postId: this.postId(),
+      videoId: this.videoId(),
       parentCommentId: parentComment.id
     }).subscribe({
       next: (created) => {

@@ -12,5 +12,6 @@ export interface CommentItem {
 export interface CreateCommentRequest {
   text: string;
   postId?: string;
+  videoId?: string;
   parentCommentId?: string;
 }
