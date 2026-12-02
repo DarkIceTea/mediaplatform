@@ -11,7 +11,10 @@ describe('getErrorMessage', () => {
   });
 
   it('joins ValidationProblemDetails field errors', () => {
-    const body = { title: 'One or more validation errors occurred.', errors: { email: ['Bad email.'], password: ['Too short.'] } };
+    const body = {
+      title: 'One or more validation errors occurred.',
+      errors: { email: ['Bad email.'], password: ['Too short.'] },
+    };
     expect(getErrorMessage(httpError(body), 'fallback')).toBe('Bad email. Too short.');
   });
 
