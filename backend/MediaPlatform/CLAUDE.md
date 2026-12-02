@@ -8,6 +8,15 @@ dotnet ef migrations add <Name> --project MediaPlatform.Content.Api
 ```
 Keep this pattern for any new service.
 
+## Tests (`tests/`)
+- One xUnit project per service (`MediaPlatform.<Service>.Api.Tests`) + `MediaPlatform.Tests.Common` (`TestJwt`, `ApiFactory<TProgram>`, `PostgresFixture`/`RedisFixture`).
+- xUnit v3+ runs on Microsoft.Testing.Platform: `global.json` here opts `dotnet test` in (.NET 10 SDK refuses the VSTest path). Don't add `Microsoft.NET.Test.Sdk` / `xunit.runner.visualstudio`.
+- Integration tests host the real `Program` via `WebApplicationFactory` in Development, so the service's startup migration builds the schema. Postgres/Redis come from Testcontainers (Docker required); each test class gets its own database. Settings go through `UseSetting` because `Program.cs` reads them before `Build()`.
+- Identity/Content/Chat: full HTTP (+ SignalR long polling for `ChatHub`) with a real JWT cookie. Chat's Identity.Api call is replaced by a fake handler on the `identity-service` HttpClient.
+- Media.Api is not hosted (its `Program.cs` downloads FFmpeg on Windows): `VideosController` is tested directly on SQLite in-memory, `ProcessVideoConsumer` on MassTransit's in-memory test harness with the same retry shape. The FFmpeg happy path is not covered.
+- Content tests disable parallelization: feed cache keys in the shared Redis are global.
+- Keep ASP.NET/EF test packages on `10.*` (11.x targets net11). The common project pins `Microsoft.EntityFrameworkCore.Relational` `10.*`, because services reference EF via `EF.Design` (`PrivateAssets=all`), which doesn't flow to test projects. No FluentAssertions (v8 is commercial): plain `Assert` + `FluentValidation.TestHelper`.
+
 ## Request validation (FluentValidation, no MediatR)
 - `ServiceDefaults/Validation`: `builder.Services.AddRequestValidation(typeof(Program).Assembly)` registers the assembly's validators and a global `ValidationFilter` that runs `IValidator<T>` for every action argument and returns 400 `ValidationProblemDetails` with camelCase keys. It also turns off MVC's implicit `[Required]` for non-nullable references (validators own "required") and sets `CascadeMode.Stop` per rule.
 - Validators live in `<Service>/Validation/`. Bind query strings to a DTO (`[FromQuery] GetPostsQuery`) and uploads to a `[FromForm]` record so the filter sees them; bare primitives and a bare `IFormFile` are not validated.

@@ -6,11 +6,11 @@ Social media platform: blog posts + comments + likes, video upload/streaming, 1:
 Layer-specific notes live in `backend/MediaPlatform/CLAUDE.md` and `frontend/CLAUDE.md`.
 
 ## Layout
-- `backend/MediaPlatform/` — .NET microservices, `MediaPlatform.sln` (7 projects). `MediaPlatform.Api`, `.Core`, `.Infrastructure` are leftover monolith folders (only `bin/obj`, not in the sln) — ignore.
+- `backend/MediaPlatform/` — .NET microservices, `MediaPlatform.sln` (7 service projects + `tests/`). `MediaPlatform.Api`, `.Core`, `.Infrastructure` are leftover monolith folders (only `bin/obj`, not in the sln) — ignore.
 - `backend/MediaPlatform/k8s/` — Kustomize manifests (namespace `mediaplatform`); migration Jobs in `k8s/jobs/`.
 - `frontend/` — Angular 22 SPA.
 - `api-tests/` — Postman collection + local environment.
-- `.github/workflows/ci-cd.yml` — build backend (Release) + frontend (production), validate `kubectl kustomize`, push images to `ghcr.io/darkicetea/mediaplatform-<service>:latest`.
+- `.github/workflows/ci-cd.yml` — build + test backend (Release) and frontend (production), validate `kubectl kustomize`, push images to `ghcr.io/darkicetea/mediaplatform-<service>:latest`.
 
 ## Architecture & service map
 Local orchestration: .NET Aspire. `MediaPlatform.AppHost/AppHost.cs` starts every service plus infra: one Postgres container (`identitydb`, `blogdb`, `mediadb`, `chatdb`), Redis, RabbitMQ (`messaging`), MinIO (9000/9001). `MediaPlatform.ServiceDefaults` provides OpenTelemetry, health checks, resilience and service discovery (`AddServiceDefaults()` / `MapDefaultEndpoints()`).
@@ -48,8 +48,9 @@ dotnet run --project backend/MediaPlatform/MediaPlatform.AppHost
 cd frontend && npm start                          # http://localhost:4200
 
 # Build / test
-dotnet build backend/MediaPlatform/MediaPlatform.sln   # no backend test projects exist
-cd frontend && npm test                          # Vitest via ng test
+dotnet build backend/MediaPlatform/MediaPlatform.sln
+cd backend/MediaPlatform && dotnet test          # xUnit; needs Docker running (Testcontainers)
+cd frontend && npm test -- --watch=false         # Vitest via ng test
 
 # Kubernetes
 kubectl apply -k backend/MediaPlatform/k8s       # all workloads (does NOT include jobs/)
