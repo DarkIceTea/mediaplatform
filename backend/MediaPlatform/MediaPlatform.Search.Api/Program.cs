@@ -1,6 +1,5 @@
 using System.Text;
 using MassTransit;
-using MediaPlatform.Contracts.Search;
 using MediaPlatform.Search.Api.Consumers;
 using MediaPlatform.Search.Api.Indexing;
 using MediaPlatform.Search.Api.Search;
@@ -20,13 +19,7 @@ builder.Services.AddSingleton<SearchService>();
 
 builder.Services.AddMassTransit(x =>
 {
-    // One queue for every indexing message, same transport rules as Media.Api:
-    // sources Send to queue:search-indexing and consume topology is off
-    // (Azure Service Bus Basic has no topics). Consumers that share an endpoint
-    // name are hosted on that single queue.
-    x.AddConsumer<PostIndexedConsumer>(ConfigureIndexingConsumer).Endpoint(ConfigureIndexingEndpoint);
-    x.AddConsumer<VideoIndexedConsumer>(ConfigureIndexingConsumer).Endpoint(ConfigureIndexingEndpoint);
-    x.AddConsumer<UserIndexedConsumer>(ConfigureIndexingConsumer).Endpoint(ConfigureIndexingEndpoint);
+    x.AddSearchIndexingConsumers();
 
     var connectionString = builder.Configuration.GetConnectionString("messaging");
 
@@ -100,15 +93,3 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
-
-static void ConfigureIndexingEndpoint(IEndpointRegistrationConfigurator e)
-{
-    e.Name = SearchQueues.Indexing;
-    e.ConfigureConsumeTopology = false;
-}
-
-// Elasticsearch may be briefly unavailable (restart, GC pause): back off before the message
-// goes to search-indexing_error. Stale versions are not errors (see SearchDocumentWriter).
-static void ConfigureIndexingConsumer<TConsumer>(IConsumerConfigurator<TConsumer> c) where TConsumer : class =>
-    c.UseMessageRetry(r => r.Intervals(
-        TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(30)));
