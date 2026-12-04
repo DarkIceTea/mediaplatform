@@ -29,7 +29,11 @@ jobs:
           dotnet restore
           dotnet build --no-restore --configuration Release
 
-      # Integration tests start Postgres/Redis with Testcontainers (Docker is preinstalled on ubuntu-latest).
+      # Media.Api tests run the real FFmpeg pipeline; they fail (not skip) in CI without it.
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      # Integration tests start Postgres/Redis/Elasticsearch with Testcontainers (Docker is preinstalled on ubuntu-latest).
       # global.json in this directory opts `dotnet test` into Microsoft.Testing.Platform (required by xUnit v3+).
       - name: Test .NET Solution
         working-directory: backend/MediaPlatform

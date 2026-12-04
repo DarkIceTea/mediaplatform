@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using MassTransit;
+using MediaPlatform.Contracts.Search;
 using MediaPlatform.Media.Api.Controllers;
 using MediaPlatform.Media.Api.Entities;
 using MediaPlatform.Media.Api.Messages;
@@ -54,6 +55,9 @@ public class VideosControllerTests : IDisposable
     public async Task Upload_stages_raw_file_saves_processing_row_and_sends_event_to_the_queue()
     {
         var file = TestFiles.Create("holiday.mp4", "video/mp4");
+        int? rowsWhenSent = null;
+        _sendEndpoint.When(e => e.Send(Arg.Any<VideoUploadedEvent>(), Arg.Any<CancellationToken>()))
+            .Do(_ => { using var db = _db.CreateContext(); rowsWhenSent = db.Videos.Count(); });
 
         var result = await CreateController(_userId).UploadVideo(new UploadVideoRequest("Holiday", "Beach", file));
 
@@ -71,6 +75,8 @@ public class VideosControllerTests : IDisposable
         await _sendProvider.Received(1).GetSendEndpoint(new Uri($"queue:{MessagingQueues.VideoProcessing}"));
         await _sendEndpoint.Received(1).Send(
             new VideoUploadedEvent(video.Id, expectedKey, "holiday.mp4", "video/mp4"), Arg.Any<CancellationToken>());
+        // Bus outbox: a Send after SaveChangesAsync is never stored, so it must come first.
+        Assert.Equal(0, rowsWhenSent);
     }
 
     [Fact]
@@ -136,4 +142,40 @@ public class VideosControllerTests : IDisposable
     [Fact]
     public async Task Toggle_like_on_unknown_video_returns_404() =>
         Assert.IsType<NotFoundObjectResult>(await CreateController(_userId).ToggleLike(Guid.NewGuid()));
+
+    [Fact]
+    public async Task Toggle_like_on_a_ready_video_sends_VideoIndexed_with_the_new_count_before_saving()
+    {
+        var video = SeedVideo();
+        int? likesWhenSent = null;
+        _sendEndpoint.When(e => e.Send(Arg.Any<VideoIndexed>(), Arg.Any<CancellationToken>()))
+            .Do(_ => { using var db = _db.CreateContext(); likesWhenSent = db.VideoLikes.Count(); });
+
+        await CreateController(_userId).ToggleLike(video.Id);
+
+        await _sendProvider.Received(1).GetSendEndpoint(SearchQueues.IndexingAddress);
+        await _sendEndpoint.Received(1).Send(
+            Arg.Is<VideoIndexed>(m => m.Id == video.Id && m.LikesCount == 1 && m.Title == video.Title),
+            Arg.Any<CancellationToken>());
+        // Bus outbox: the message is stored by the same SaveChangesAsync as the like.
+        Assert.Equal(0, likesWhenSent);
+
+        _sendEndpoint.ClearReceivedCalls();
+        await CreateController(_userId).ToggleLike(video.Id);
+
+        await _sendEndpoint.Received(1).Send(
+            Arg.Is<VideoIndexed>(m => m.Id == video.Id && m.LikesCount == 0), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(VideoStatus.Processing)]
+    [InlineData(VideoStatus.Failed)]
+    public async Task Toggle_like_on_a_video_that_is_not_ready_does_not_index_it(VideoStatus status)
+    {
+        var video = SeedVideo(status);
+
+        Assert.IsType<OkObjectResult>(await CreateController(_userId).ToggleLike(video.Id));
+
+        await _sendEndpoint.DidNotReceiveWithAnyArgs().Send(default(VideoIndexed)!, default);
+    }
 }
