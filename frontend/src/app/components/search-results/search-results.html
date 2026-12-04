@@ -1,0 +1,110 @@
+<div class="search-header">
+  <h1>Search results for “{{ params().q }}”</h1>
+  <label class="sort">
+    Sort by
+    <select [value]="params().sort" (change)="setParams({ sort: $any($event.target).value })">
+      <option value="relevance">Relevance</option>
+      <option value="newest">Newest</option>
+    </select>
+  </label>
+</div>
+
+<nav class="tabs">
+  @for (tab of tabs; track tab.key) {
+    <button type="button" [class.active]="params().type === tab.key" (click)="setParams({ type: tab.key })">
+      {{ tab.label }} <span class="count">{{ count(tab) }}</span>
+    </button>
+  }
+</nav>
+
+@if (params().q.length < minLength) {
+  <p class="status">Type at least {{ minLength }} characters to search.</p>
+} @else if (isLoading()) {
+  <p class="status">Searching…</p>
+} @else if (error()) {
+  <p class="status error">{{ error() }}</p>
+} @else if (results(); as res) {
+  @if (res.items.length === 0) {
+    <p class="status">Nothing found. Try other words.</p>
+  }
+
+  <div class="hits">
+    @for (hit of res.items; track hit.type + hit.id) {
+      @switch (hit.document.type) {
+        @case ('post') {
+          <article class="hit" [routerLink]="['/posts', hit.id]">
+            @if (hit.document.coverImageUrl) {
+              <img class="thumb" [src]="hit.document.coverImageUrl" alt="" />
+            }
+            <div class="body">
+              <span class="badge post">Post</span>
+              <h2 [innerHTML]="highlight(hit, 'title') ?? hit.document.title"></h2>
+              @if (highlight(hit, 'content'); as fragment) {
+                <p class="excerpt" [innerHTML]="fragment"></p>
+              } @else {
+                <p class="excerpt">{{ hit.document.content | slice: 0 : 160 }}…</p>
+              }
+              <div class="meta">
+                👤 {{ hit.document.authorDisplayName }} · {{ hit.document.createdAt | date: 'mediumDate' }} · ❤ {{ hit.document.likesCount }}
+              </div>
+            </div>
+          </article>
+        }
+        @case ('video') {
+          <article class="hit" [routerLink]="['/videos', hit.id]">
+            @if (hit.document.thumbnailUrl) {
+              <div class="thumb video">
+                <img [src]="hit.document.thumbnailUrl" alt="" />
+                <span class="duration">{{ formatDuration(hit.document.durationSeconds) }}</span>
+              </div>
+            }
+            <div class="body">
+              <span class="badge video">Video</span>
+              <h2 [innerHTML]="highlight(hit, 'title') ?? hit.document.title"></h2>
+              @if (highlight(hit, 'description'); as fragment) {
+                <p class="excerpt" [innerHTML]="fragment"></p>
+              } @else if (hit.document.description) {
+                <p class="excerpt">{{ hit.document.description | slice: 0 : 160 }}</p>
+              }
+              <div class="meta">
+                👤 {{ hit.document.authorDisplayName }} · {{ hit.document.viewsCount | number }} views · ❤ {{ hit.document.likesCount }}
+              </div>
+            </div>
+          </article>
+        }
+        @case ('user') {
+          <article class="hit user">
+            <div class="avatar">
+              @if (hit.document.avatarUrl) {
+                <img [src]="hit.document.avatarUrl" alt="" />
+              } @else {
+                {{ hit.document.displayName.charAt(0) }}
+              }
+            </div>
+            <div class="body">
+              <span class="badge user">Person</span>
+              <h2 [innerHTML]="highlight(hit, 'displayName') ?? hit.document.displayName"></h2>
+              <div class="meta">&#64;<span [innerHTML]="highlight(hit, 'userName') ?? hit.document.userName"></span></div>
+              @if (highlight(hit, 'bio'); as fragment) {
+                <p class="excerpt" [innerHTML]="fragment"></p>
+              } @else if (hit.document.bio) {
+                <p class="excerpt">{{ hit.document.bio }}</p>
+              }
+            </div>
+            @if (authService.isAuthenticated() && authService.currentUser()?.userName !== hit.document.userName) {
+              <button type="button" class="btn-message" (click)="message(hit.document)">💬 Message</button>
+            }
+          </article>
+        }
+      }
+    }
+  </div>
+
+  @if (totalPages() > 1) {
+    <div class="pager">
+      <button type="button" [disabled]="params().page <= 1" (click)="setParams({ page: params().page - 1 })">← Prev</button>
+      <span>Page {{ params().page }} of {{ totalPages() }}</span>
+      <button type="button" [disabled]="params().page >= totalPages()" (click)="setParams({ page: params().page + 1 })">Next →</button>
+    </div>
+  }
+}

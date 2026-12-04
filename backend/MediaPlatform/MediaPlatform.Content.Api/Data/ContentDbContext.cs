@@ -1,3 +1,4 @@
+using MassTransit;
 using MediaPlatform.Content.Api.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,6 +16,12 @@ public class ContentDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+
+        // MassTransit transactional outbox tables (messages are saved with the entity changes).
+        builder.AddInboxStateEntity();
+        builder.AddOutboxMessageEntity();
+        builder.AddOutboxStateEntity();
+
         builder.Entity<PostLike>(entity =>
         {
             entity.HasKey(l => new { l.PostId, l.UserId });

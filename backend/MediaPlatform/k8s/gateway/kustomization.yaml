@@ -19,6 +19,8 @@ configMapGenerator:
     - services__content-api__http__0=http://content-api:8080
     - CHAT_API_HTTP=http://chat-api:8080
     - services__chat-api__http__0=http://chat-api:8080
+    - SEARCH_API_HTTP=http://search-api:8080
+    - services__search-api__http__0=http://search-api:8080
     - OTEL_EXPORTER_OTLP_ENDPOINT=http://aspire-dashboard:18889
     - OTEL_SERVICE_NAME=gateway
     - ASPNETCORE_URLS=http://+:8080;

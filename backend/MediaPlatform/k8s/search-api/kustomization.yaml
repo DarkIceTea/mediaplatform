@@ -1,0 +1,27 @@
+resources:
+- deployment.yaml
+- service.yaml
+
+generatorOptions:
+  disableNameSuffixHash: true
+
+configMapGenerator:
+- name: search-api-env
+  literals:
+    - OTEL_DOTNET_EXPERIMENTAL_OTLP_RETRY=in_memory
+    - ASPNETCORE_FORWARDEDHEADERS_ENABLED=true
+    - HTTP_PORTS=8080
+    - JwtSettings__Secret=super_secret_key_which_must_be_very_long_and_secure_12345!
+    - JwtSettings__Issuer=MediaPlatformApi
+    - JwtSettings__Audience=MediaPlatformClient
+    - OTEL_EXPORTER_OTLP_ENDPOINT=http://aspire-dashboard:18889
+    - OTEL_SERVICE_NAME=search-api
+    - ASPNETCORE_URLS=http://+:8080;
+
+# .search-api.secrets (gitignored):
+#   ConnectionStrings__elasticsearch=http://elastic:<ELASTIC_PASSWORD>@elasticsearch:9200
+#   ConnectionStrings__messaging=amqp://<user>:<pass>@rabbitmq:5672
+secretGenerator:
+- name: search-api-secrets
+  envs:
+  - .search-api.secrets

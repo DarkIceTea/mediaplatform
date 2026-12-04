@@ -1,0 +1,20 @@
+{
+  "settings": { "number_of_shards": 1, "number_of_replicas": 0 },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "type": { "type": "keyword" },
+      "id": { "type": "keyword" },
+      "title": { "type": "text", "fields": { "ru": { "type": "text", "analyzer": "russian" }, "en": { "type": "text", "analyzer": "english" }, "suggest": { "type": "search_as_you_type" } } },
+      "description": { "type": "text", "fields": { "ru": { "type": "text", "analyzer": "russian" }, "en": { "type": "text", "analyzer": "english" } } },
+      "thumbnailUrl": { "type": "keyword", "index": false },
+      "durationSeconds": { "type": "double" },
+      "viewsCount": { "type": "long" },
+      "likesCount": { "type": "integer" },
+      "createdAt": { "type": "date" },
+      "authorId": { "type": "keyword" },
+      "authorName": { "type": "text", "fields": { "keyword": { "type": "keyword", "ignore_above": 256 } } },
+      "authorDisplayName": { "type": "text", "fields": { "keyword": { "type": "keyword", "ignore_above": 256 } } }
+    }
+  }
+}

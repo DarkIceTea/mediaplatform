@@ -1,0 +1,22 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: search-index-init-job
+  namespace: mediaplatform
+spec:
+  backoffLimit: 4
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: index-init
+          image: ghcr.io/darkicetea/mediaplatform-search-api:latest
+          imagePullPolicy: Always
+          # Creates posts-v1 / videos-v1 / users-v1 with their aliases if missing (idempotent).
+          args: ["--init-indices"]
+          envFrom:
+            - configMapRef:
+                name: search-api-env
+            - secretRef:
+                name: search-api-secrets

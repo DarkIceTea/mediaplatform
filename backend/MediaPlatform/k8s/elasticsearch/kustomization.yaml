@@ -1,0 +1,27 @@
+resources:
+- statefulset.yaml
+- service.yaml
+
+generatorOptions:
+  disableNameSuffixHash: true
+
+configMapGenerator:
+- name: elasticsearch-env
+  literals:
+    # One node, no cluster formation. Indices use number_of_replicas: 0, so health stays green.
+    - discovery.type=single-node
+    # mmap would need vm.max_map_count=262144 on the node (a privileged initContainer);
+    # niofs is a bit slower but works on any node.
+    - node.store.allow_mmap=false
+    - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    # Auth stays on (built-in user "elastic"); TLS is off because traffic never leaves
+    # the cluster and the Service is ClusterIP only. Never route it through the ingress.
+    - xpack.security.enabled=true
+    - xpack.security.http.ssl.enabled=false
+    - xpack.security.transport.ssl.enabled=false
+
+# .elasticsearch.secrets (gitignored): ELASTIC_PASSWORD (password of the built-in "elastic" user).
+secretGenerator:
+- name: elasticsearch-secrets
+  envs:
+  - .elasticsearch.secrets

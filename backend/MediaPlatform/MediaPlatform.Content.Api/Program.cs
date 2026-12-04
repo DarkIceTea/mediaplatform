@@ -1,5 +1,7 @@
 using System.Text;
+using MassTransit;
 using MediaPlatform.Content.Api.Data;
+using MediaPlatform.Content.Api.Messaging;
 using MediaPlatform.ServiceDefaults.Validation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
@@ -11,6 +13,39 @@ builder.AddServiceDefaults();
 
 builder.AddNpgsqlDbContext<ContentDbContext>("blogdb");
 builder.AddRedisDistributedCache("redis"); 
+
+builder.Services.AddMassTransit(x =>
+{
+    // Transactional outbox: messages sent through the scoped ISendEndpointProvider are written to
+    // the OutboxMessage table by SaveChangesAsync, in the same transaction as the data, and a
+    // background service delivers them to the broker. No lost or phantom search updates.
+    x.AddEntityFrameworkOutbox<ContentDbContext>(o =>
+    {
+        o.UsePostgres();
+        o.UseBusOutbox();
+    });
+
+    var connectionString = builder.Configuration.GetConnectionString("messaging");
+
+    // Same transport switch as Media.Api. Content.Api only sends (to queue:search-indexing),
+    // so it works on Azure Service Bus Basic tier too.
+    if (connectionString != null && connectionString.Contains("servicebus.windows.net"))
+    {
+        x.UsingAzureServiceBus((context, cfg) =>
+        {
+            cfg.Host(connectionString);
+            cfg.ConfigureEndpoints(context);
+        });
+    }
+    else
+    {
+        x.UsingRabbitMq((context, cfg) =>
+        {
+            cfg.Host(connectionString);
+            cfg.ConfigureEndpoints(context);
+        });
+    }
+});
 
 var jwtSecret = builder.Configuration["JwtSettings:Secret"]!;
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -50,6 +85,13 @@ if (args.Contains("--migrate"))
     var db = scope.ServiceProvider.GetRequiredService<ContentDbContext>();
     await db.Database.MigrateAsync();
     Console.WriteLine("✅ Migrations blogdb successfully applied!");
+    return;
+}
+
+if (args.Contains("--reindex"))
+{
+    Console.WriteLine("⏳ Sending all posts to the search index...");
+    await SearchIndexing.ReindexAsync(app.Services);
     return;
 }
 

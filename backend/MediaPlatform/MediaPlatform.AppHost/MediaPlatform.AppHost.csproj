@@ -10,6 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.Elasticsearch" Version="13.3.0" />
     <PackageReference Include="Aspire.Hosting.PostgreSQL" Version="13.6.4" />
     <PackageReference Include="Aspire.Hosting.RabbitMQ" Version="17.0.0" />
     <PackageReference Include="Aspire.Hosting.Redis" Version="13.6.4" />
@@ -21,6 +22,7 @@
     <ProjectReference Include="..\MediaPlatform.Media.Api\MediaPlatform.Media.Api.csproj" />
     <ProjectReference Include="..\MediaPlatform.Content.Api\MediaPlatform.Content.Api.csproj" />
     <ProjectReference Include="..\MediaPlatform.Chat.Api\MediaPlatform.Chat.Api.csproj" />
+    <ProjectReference Include="..\MediaPlatform.Search.Api\MediaPlatform.Search.Api.csproj" />
   </ItemGroup>
 
 </Project>

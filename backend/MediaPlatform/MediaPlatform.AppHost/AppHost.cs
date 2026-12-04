@@ -17,6 +17,12 @@ var chatDb = postgres.AddDatabase("chatdb");
 
 var redis = builder.AddRedis("redis");
 
+// Single-node Elasticsearch with a 512 MB heap so it fits next to the rest of the stack.
+// On Docker Desktop/WSL2 it may need: wsl -d docker-desktop sysctl -w vm.max_map_count=262144
+var elasticsearch = builder.AddElasticsearch("elasticsearch")
+    .WithDataVolume()
+    .WithEnvironment("ES_JAVA_OPTS", "-Xms512m -Xmx512m");
+
 var minio = builder.AddContainer("minio", "cgr.dev/chainguard/minio:latest")
     .WithEnvironment("MINIO_ROOT_USER", "miniouser")
     .WithEnvironment("MINIO_ROOT_PASSWORD", "miniopassword")
@@ -29,7 +35,8 @@ var identityApi = builder.AddProject<Projects.MediaPlatform_Identity_Api>("ident
     .WithEnvironment("JwtSettings__Secret", jwtSecret)
     .WithEnvironment("JwtSettings__Issuer", jwtIssuer)
     .WithEnvironment("JwtSettings__Audience", jwtAudience)
-    .WithReference(identityDb);
+    .WithReference(identityDb)
+    .WithReference(rabbitmq);
 
 var mediaApi = builder.AddProject<Projects.MediaPlatform_Media_Api>("media-api")
     .WithEnvironment("JwtSettings__Secret", jwtSecret)
@@ -43,7 +50,8 @@ var contentApi = builder.AddProject<Projects.MediaPlatform_Content_Api>("content
     .WithEnvironment("JwtSettings__Issuer", jwtIssuer)
     .WithEnvironment("JwtSettings__Audience", jwtAudience)
     .WithReference(blogDb)
-    .WithReference(redis); 
+    .WithReference(redis)
+    .WithReference(rabbitmq);
 
 var chatApi = builder.AddProject<Projects.MediaPlatform_Chat_Api>("chat-api")
     .WithEnvironment("JwtSettings__Secret", jwtSecret)
@@ -53,11 +61,20 @@ var chatApi = builder.AddProject<Projects.MediaPlatform_Chat_Api>("chat-api")
     .WithReference(identityApi)
     .WithReference(redis);
 
+var searchApi = builder.AddProject<Projects.MediaPlatform_Search_Api>("search-api")
+    .WithEnvironment("JwtSettings__Secret", jwtSecret)
+    .WithEnvironment("JwtSettings__Issuer", jwtIssuer)
+    .WithEnvironment("JwtSettings__Audience", jwtAudience)
+    .WithReference(elasticsearch)
+    .WithReference(rabbitmq)
+    .WaitFor(elasticsearch);
+
 var gateway = builder.AddProject<Projects.MediaPlatform_Gateway>("gateway")
     .WithReference(identityApi)
     .WithReference(mediaApi)
     .WithReference(contentApi)
     .WithReference(chatApi)
+    .WithReference(searchApi)
     .WithHttpEndpoint(port: 5000, name: "public");
 
 

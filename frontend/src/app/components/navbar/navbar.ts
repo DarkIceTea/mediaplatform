@@ -2,11 +2,12 @@
 import { Component, inject } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
+import { SearchBox } from '../search-box/search-box';
 
 @Component({
   selector: 'app-navbar',
   standalone: true,
-  imports: [RouterLink],
+  imports: [RouterLink, SearchBox],
   templateUrl: './navbar.html',
   styleUrl: './navbar.scss'
 })

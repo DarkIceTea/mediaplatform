@@ -1,5 +1,7 @@
 using System.Security.Claims;
+using MassTransit;
 using MediaPlatform.Identity.Api.Entities;
+using MediaPlatform.Identity.Api.Messaging;
 using MediaPlatform.Identity.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -14,11 +16,13 @@ public class AuthController : ControllerBase
 {
     private readonly UserManager<User> _userManager;
     private readonly JwtTokenService _jwtTokenService;
+    private readonly ISendEndpointProvider _sendEndpointProvider;
 
-    public AuthController(UserManager<User> userManager, JwtTokenService jwtTokenService)
+    public AuthController(UserManager<User> userManager, JwtTokenService jwtTokenService, ISendEndpointProvider sendEndpointProvider)
     {
         _userManager = userManager;
         _jwtTokenService = jwtTokenService;
+        _sendEndpointProvider = sendEndpointProvider;
     }
 
     [HttpPost("register")]
@@ -30,10 +34,17 @@ public class AuthController : ControllerBase
 
         var user = new User
         {
+            Id = Guid.NewGuid(),
             UserName = request.UserName,
             Email = request.Email,
             DisplayName = request.DisplayName
         };
+
+        // Outbox without an explicit transaction (Aspire's retrying execution strategy rejects
+        // user-initiated ones): Send only adds an OutboxMessage to AuthDbContext, and CreateAsync
+        // saves it together with the user in its single SaveChangesAsync. If validation fails,
+        // nothing is saved and the scoped DbContext (with the pending message) is discarded.
+        await _sendEndpointProvider.SendUserIndexedAsync(user);
 
         var result = await _userManager.CreateAsync(user, request.Password);
         if (!result.Succeeded)
