@@ -17,4 +17,15 @@ public static class Eventually
         }
         return true;
     }
+
+    public static async Task<bool> TrueAsync(Func<Task<bool>> condition, CancellationToken ct, TimeSpan? timeout = null)
+    {
+        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(10));
+        while (!await condition())
+        {
+            if (DateTime.UtcNow > deadline) return false;
+            await Task.Delay(50, ct);
+        }
+        return true;
+    }
 }
