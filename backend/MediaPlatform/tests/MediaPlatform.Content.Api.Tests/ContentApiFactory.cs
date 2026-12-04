@@ -1,4 +1,8 @@
+using MassTransit;
+using MediaPlatform.Contracts.Search;
+using MediaPlatform.Content.Api.Data;
 using MediaPlatform.Tests.Common;
+using Microsoft.Extensions.DependencyInjection;
 
 [assembly: AssemblyFixture(typeof(PostgresFixture))]
 [assembly: AssemblyFixture(typeof(RedisFixture))]
@@ -18,4 +22,27 @@ public sealed class ContentApiFactory(PostgresFixture postgres, RedisFixture red
         // allowAdmin lets tests FLUSHDB between classes.
         new("ConnectionStrings:redis", redis.ConnectionString + ",allowAdmin=true"),
     ];
+
+    // Program.cs wires RabbitMQ from ConnectionStrings:messaging. The test harness replaces that
+    // with the in-memory transport but keeps the same EF Core bus outbox, so sends still go
+    // through OutboxMessage + SaveChangesAsync.
+    protected override void ConfigureTestServices(IServiceCollection services) =>
+        services.AddMassTransitTestHarness(x =>
+        {
+            x.AddEntityFrameworkOutbox<ContentDbContext>(o =>
+            {
+                o.UsePostgres();
+                o.UseBusOutbox();
+                o.QueryDelay = TimeSpan.FromMilliseconds(100);
+            });
+
+            // Stands in for Search.Api on queue:search-indexing. The outbox forwards the serialized
+            // body, so harness.Sent can't match it by type; assert on harness.Consumed instead.
+            x.AddConsumer<SearchIndexStub>().Endpoint(e => e.Name = SearchQueues.Indexing);
+        });
+
+    public sealed class SearchIndexStub : IConsumer<PostIndexed>
+    {
+        public Task Consume(ConsumeContext<PostIndexed> context) => Task.CompletedTask;
+    }
 }
