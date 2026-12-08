@@ -6,7 +6,9 @@ using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 
+#pragma warning disable xUnit3005
 [assembly: AssemblyFixture(typeof(PostgresFixture))]
+#pragma warning restore xUnit3005
 
 namespace MediaPlatform.Chat.Api.Tests;
 
