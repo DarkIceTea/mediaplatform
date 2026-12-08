@@ -1,7 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { computed, signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
-import { config as rxjsConfig, of, throwError } from 'rxjs';
+import { config as rxjsConfig, of, Subject, throwError } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Comments } from './comments';
 import { CommentService } from '../../services/comment.service';
 import { AuthService } from '../../services/auth.service';
@@ -26,6 +27,7 @@ describe('Comments', () => {
   const loggedIn = signal(true);
 
   const el = () => fixture.nativeElement as HTMLElement;
+  const submitButton = () => el().querySelector('form.main-form button') as HTMLButtonElement;
 
   const setup = async (inputs: { postId?: string; videoId?: string }) => {
     await TestBed.configureTestingModule({
@@ -123,25 +125,65 @@ describe('Comments', () => {
       expect(commentService.createComment).not.toHaveBeenCalled();
     });
 
-    it('keeps the text when the request fails (error is unhandled by the component)', async () => {
+    it('shows the error asynchronously, keeps the text and re-enables the form', async () => {
       const onUnhandledError = vi.fn();
       const previous = rxjsConfig.onUnhandledError;
       rxjsConfig.onUnhandledError = onUnhandledError;
-      commentService.createComment.mockReturnValue(throwError(() => new Error('500')));
+      const response = new Subject<CommentItem>();
+      commentService.createComment.mockReturnValue(response);
       component.newCommentText = 'Keep me';
 
       try {
-        component.onAddComment();
-        // RxJS reports unhandled errors on a macrotask.
+        el().querySelector('form.main-form')!.dispatchEvent(new Event('submit'));
+        await fixture.whenStable();
+        expect(submitButton().disabled).toBe(true);
+        expect(submitButton().textContent).toContain('Sending...');
+
+        // The real case: the HTTP error arrives after the submit event.
+        response.error(new HttpErrorResponse({ status: 400, error: { errors: { Text: ['Text is too long.'] } } }));
+        await fixture.whenStable();
         await new Promise((resolve) => setTimeout(resolve));
       } finally {
         rxjsConfig.onUnhandledError = previous;
       }
 
-      // No `error` callback in onAddComment/onAddReply: the user gets no feedback.
-      expect(onUnhandledError).toHaveBeenCalled();
+      expect(onUnhandledError).not.toHaveBeenCalled();
+      expect(el().querySelector('.main-form .error')?.textContent).toContain('Text is too long.');
       expect(component.newCommentText).toBe('Keep me');
       expect(component.comments().length).toBe(1);
+      expect(submitButton().disabled).toBe(false);
+    });
+
+    it('falls back to a generic message, and asks to log in again on 401', () => {
+      commentService.createComment.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
+      component.newCommentText = 'Hi';
+      component.onAddComment();
+      expect(component.commentError()).toBe('Failed to post the comment. Please try again.');
+
+      commentService.createComment.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 401 })));
+      component.onAddComment();
+      expect(component.commentError()).toBe('Your session has expired. Please log in again.');
+    });
+
+    it('ignores a second submit while the first is in flight', () => {
+      commentService.createComment.mockReturnValue(new Subject<CommentItem>());
+      component.newCommentText = 'Once';
+
+      component.onAddComment();
+      component.onAddComment();
+
+      expect(commentService.createComment).toHaveBeenCalledTimes(1);
+    });
+
+    it('clears the previous error on a successful retry', () => {
+      component.commentError.set('Failed to post the comment. Please try again.');
+      commentService.createComment.mockReturnValue(of(comment({ id: 'c2' })));
+      component.newCommentText = 'Retry';
+
+      component.onAddComment();
+
+      expect(component.commentError()).toBe('');
+      expect(component.isSubmittingComment()).toBe(false);
     });
   });
 
@@ -185,6 +227,35 @@ describe('Comments', () => {
       component.replyText = '';
       component.onAddReply(component.comments()[0]);
       expect(commentService.createComment).not.toHaveBeenCalled();
+    });
+
+    it('keeps the reply form open with the text and shows the error on failure', async () => {
+      const response = new Subject<CommentItem>();
+      commentService.createComment.mockReturnValue(response);
+      (el().querySelector('.btn-reply') as HTMLButtonElement).click();
+      await fixture.whenStable();
+      component.replyText = 'Agreed';
+
+      (el().querySelector('.reply-form button') as HTMLButtonElement).click();
+      await fixture.whenStable();
+      expect((el().querySelector('.reply-form button') as HTMLButtonElement).disabled).toBe(true);
+
+      response.error(new HttpErrorResponse({ status: 500 }));
+      await fixture.whenStable();
+
+      expect(component.replyToCommentId()).toBe('c1');
+      expect(component.replyText).toBe('Agreed');
+      expect(component.comments()[0].replies).toEqual([]);
+      expect(el().querySelector('.reply-form .error')?.textContent).toContain(
+        'Failed to post the reply. Please try again.',
+      );
+      expect((el().querySelector('.reply-form button') as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('clears the reply error when the reply form is toggled', () => {
+      component.replyError.set('Failed to post the reply. Please try again.');
+      component.toggleReply('c1');
+      expect(component.replyError()).toBe('');
     });
   });
 });

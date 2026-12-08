@@ -36,6 +36,13 @@ describe('CommentService', () => {
     expect(result).toEqual([]);
   });
 
+  it('getComments() sends no filter instead of "undefined" when neither id is given', () => {
+    service.getComments({}).subscribe();
+    const req = http.expectOne((r) => r.url === API);
+    expect(req.request.urlWithParams).toBe(API);
+    req.flush([]);
+  });
+
   it('createComment() POSTs the request', () => {
     const body = { text: 'Nice', postId: 'p1', parentCommentId: 'c1' };
     service.createComment(body).subscribe();

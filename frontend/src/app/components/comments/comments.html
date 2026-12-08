@@ -10,7 +10,12 @@
         rows="3" 
         required
       ></textarea>
-      <button type="submit">Submit</button>
+      @if (commentError()) {
+        <div class="error" role="alert">{{ commentError() }}</div>
+      }
+      <button type="submit" [disabled]="isSubmittingComment()">
+        {{ isSubmittingComment() ? 'Sending...' : 'Submit' }}
+      </button>
     </form>
   } @else {
     <p class="login-prompt">
@@ -28,7 +33,7 @@
         <p class="text">{{ comment.text }}</p>
 
         @if (authService.isAuthenticated()) {
-          <button class="btn-reply" (click)="replyToCommentId.set(replyToCommentId() === comment.id ? null : comment.id)">
+          <button class="btn-reply" (click)="toggleReply(comment.id)">
             {{ replyToCommentId() === comment.id ? 'Cancel' : 'Reply' }}
           </button>
         }
@@ -36,7 +41,12 @@
         @if (replyToCommentId() === comment.id) {
           <div class="reply-form">
             <textarea [(ngModel)]="replyText" placeholder="Your reply..." rows="2"></textarea>
-            <button (click)="onAddReply(comment)">Reply</button>
+            @if (replyError()) {
+              <div class="error" role="alert">{{ replyError() }}</div>
+            }
+            <button (click)="onAddReply(comment)" [disabled]="isSubmittingReply()">
+              {{ isSubmittingReply() ? 'Sending...' : 'Reply' }}
+            </button>
           </div>
         }
 
