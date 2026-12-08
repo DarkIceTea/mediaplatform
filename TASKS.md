@@ -8,7 +8,7 @@ Improvement backlog from the project review (2026-11-26). Ordered by priority.
   - `VideosController.UploadVideo` saves the upload to a local temp file and sends its path in `VideoUploadedEvent`. This breaks with more than one replica, a separate worker, or a pod restart.
   - `ProcessVideoConsumer` deletes the temp file and saves `Failed` in `finally` on the first error, so the RabbitMQ retries (3 × 5s) can never succeed.
   - Fix: stream the upload to MinIO under a staging key (e.g. `raw/{videoId}`) and send that key in the message. The consumer downloads it, processes it, then deletes it. Only delete or mark `Failed` on the last retry (`context.GetRetryAttempt()`).
-- [ ] **Close the public `/api/auth/users` endpoint**
+- [x] **Close the public `/api/auth/users` endpoint** (done: the gateway maps it to 404; Chat.Api still calls Identity.Api directly)
   - The gateway route `/api/auth/{**catch-all}` makes it public, so anyone can list all users.
   - Fix: block the path at the gateway, or protect it with an internal API key or a service-only auth policy (Chat.Api calls it server-to-server).
 - [ ] **Fix the view counter and like counting in `VideosController.GetVideoById`**

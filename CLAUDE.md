@@ -18,7 +18,7 @@ Local orchestration: .NET Aspire. `MediaPlatform.AppHost/AppHost.cs` starts ever
 | Service | Routes (via gateway) | Store |
 |---|---|---|
 | `Gateway` (YARP, `http://localhost:5000`) | routes/clusters + rate-limit policies in `Gateway/appsettings.json` | — |
-| `Identity.Api` | `/api/auth/{register,login,logout,me,users}` | `identitydb` |
+| `Identity.Api` | `/api/auth/{register,login,logout,me}` (`users`: internal only) | `identitydb` |
 | `Content.Api` | `/api/posts`, `/api/comments` | `blogdb` + Redis cache |
 | `Media.Api` | `/api/videos`, `/api/media/upload-image` | `mediadb` + MinIO + MassTransit |
 | `Chat.Api` | `/api/chats/*`, SignalR `/hubs/chat` | `chatdb` + Redis backplane |
@@ -59,4 +59,4 @@ kubectl apply -f backend/MediaPlatform/k8s/jobs/ # run migrations (delete old Jo
 
 ## Known gotchas
 - Hardcoded secrets: the JWT secret in `AppHost.cs`, and the MinIO credentials (`miniouser`/`miniopassword`) in `MinioStorageService.cs`.
-- `/api/auth/users` is unauthenticated (Chat.Api calls it server-to-server).
+- `/api/auth/users` is unauthenticated in Identity.Api (Chat.Api calls it server-to-server via `http://identity-api`). The gateway answers 404 for it (`app.Map` in `Gateway/Program.cs`, which wins over the YARP catch-all), so never expose it through a new gateway route.
