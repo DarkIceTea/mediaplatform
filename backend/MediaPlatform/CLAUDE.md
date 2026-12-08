@@ -44,10 +44,10 @@ For `dotnet ef migrations add`, Program.cs runs up to `Build()`, so set dummy en
 
 ## Gateway rate limiting
 Policies are defined in `MediaPlatform.Gateway/Program.cs` and assigned per route via `RateLimiterPolicy` in `appsettings.json`, partitioned by client IP and returning 429 with a JSON body:
-- `auth-policy`: sliding window, 10 req/min (auth routes)
+- `auth-policy`: sliding window, 10 req/min (`/api/auth/*`: login, register, users)
 - `upload-policy`: fixed window, 3 req/min (uploads)
 - `search-policy`: token bucket, 30 tokens, +5 per 5 s (`/api/search/*`; suggest is called while typing)
-- `general-policy`: token bucket (everything else)
+- `general-policy`: token bucket, 60 tokens, +10 per 10 s (everything else, including `/api/auth/me` and `/api/auth/logout`: the SPA calls `/me` on every page load, so they have their own, more specific routes and must not share the strict auth bucket)
 
 Rejections are logged as warnings (category `Gateway.RateLimiting`). Outside Development the gateway runs `UseForwardedHeaders` (`X-Forwarded-For`, `ForwardLimit = 1`, any proxy trusted) so partitions use the real client IP behind nginx-ingress, not the ingress pod IP. It is off in Development because there the gateway is exposed directly and the header would be client-controlled.
 

@@ -15,11 +15,13 @@
           "// Disable with respectRateLimits=false (e.g. after raising limits locally).",
           "// Requests whose name starts with \"RL \" deliberately bypass it.",
           "const policies = [",
-          "  { key: 'rl_auth', prefixes: ['/api/auth'], limit: 5, windowMs: 62000 },",
+          "  // /api/auth/me and /api/auth/logout have their own gateway routes on general-policy.",
+          "  { key: 'rl_auth', prefixes: ['/api/auth'], except: ['/api/auth/me', '/api/auth/logout'], limit: 5, windowMs: 62000 },",
           "  { key: 'rl_upload', prefixes: ['/api/media', '/api/videos'], limit: 3, windowMs: 62000 },",
           "];",
           "const reqPath = pm.request.url.getPath();",
-          "const policy = policies.find(p => p.prefixes.some(pre => reqPath.startsWith(pre)));",
+          "const policy = policies.find(p =>",
+          "  p.prefixes.some(pre => reqPath.startsWith(pre)) && !(p.except || []).includes(reqPath));",
           "if (policy) {",
           "  const now = Date.now();",
           "  let stamps = [];",
@@ -2305,7 +2307,7 @@
     },
     {
       "name": "08 Rate limiting",
-      "description": "Deliberately exceeds auth-policy (5/min) until the gateway answers 429. Runner only (uses setNextRequest). Leaves /api/auth blocked for ~1 minute.",
+      "description": "Deliberately exceeds auth-policy until the gateway answers 429, then checks that /api/auth/me (general-policy) is still served. Runner only (uses setNextRequest). Leaves login/register blocked for ~1 minute.",
       "item": [
         {
           "name": "RL Burst auth until 429",
@@ -2350,6 +2352,42 @@
                 "api",
                 "auth",
                 "users"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "RL Me is not limited by auth-policy",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Runs right after the burst, while auth-policy is exhausted for this IP.",
+                  "// /api/auth/me has its own gateway route on general-policy, so it must not answer 429.",
+                  "pm.test(\"/me is not rate limited while auth-policy is exhausted\", () => pm.expect(pm.response.code).to.not.eql(429));",
+                  "pm.test(\"anonymous /me returns 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
               ]
             },
             "description": ""
