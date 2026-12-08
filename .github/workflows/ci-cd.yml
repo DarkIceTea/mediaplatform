@@ -2,9 +2,9 @@ name: MediaPlatform CI/CD
 
 on:
   push:
-    branches: [ "main", "master" ]
+    branches: [ "main", "master", "dev" ]
   pull_request:
-    branches: [ "main", "master" ]
+    branches: [ "main", "master", "dev" ]
 
 permissions:
   contents: read
@@ -84,10 +84,14 @@ jobs:
           
 
 
+  # Builds every image on all triggers, so a broken Dockerfile fails on dev and on PRs too.
+  # Images are pushed (and :latest moved) only on a push to main/master: k8s pulls :latest
+  # with imagePullPolicy Always, so dev code must never reach that tag.
   publish-docker:
     needs: [ build-backend, build-frontend, validate-k8s ]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
+    env:
+      PUSH_IMAGES: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') }}
 
     strategy:
       matrix:
@@ -122,6 +126,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Log in to GitHub Container Registry (GHCR)
+        if: env.PUSH_IMAGES == 'true'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -131,13 +136,13 @@ jobs:
       - name: Lowercase repository owner
         run: echo "REPO_OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
 
-      - name: Build and Push ${{ matrix.name }}
+      - name: Build ${{ matrix.name }} (push only on main/master)
         uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
-          push: true
-          
+          push: ${{ env.PUSH_IMAGES == 'true' }}
+
           cache-from: type=gha
           cache-to: type=gha,mode=max
           tags: |

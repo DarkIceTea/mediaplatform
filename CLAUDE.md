@@ -10,7 +10,7 @@ Layer-specific notes live in `backend/MediaPlatform/CLAUDE.md` and `frontend/CLA
 - `backend/MediaPlatform/k8s/` — Kustomize manifests (namespace `mediaplatform`); migration Jobs in `k8s/jobs/`.
 - `frontend/` — Angular 22 SPA.
 - `api-tests/` — Postman collection + local environment.
-- `.github/workflows/ci-cd.yml` — build + test backend (Release) and frontend (production), validate `kubectl kustomize`, push images to `ghcr.io/darkicetea/mediaplatform-<service>:latest`.
+- `.github/workflows/ci-cd.yml` — build + test backend (Release) and frontend (production), validate `kubectl kustomize`, build all Docker images. Runs on push/PR to `master` and `dev`; images are pushed to `ghcr.io/darkicetea/mediaplatform-<service>` (`:latest` + `:<sha>`) only on a push to `master`, never from `dev` or PRs.
 
 ## Architecture & service map
 Local orchestration: .NET Aspire. `MediaPlatform.AppHost/AppHost.cs` starts every service plus infra: one Postgres container (`identitydb`, `blogdb`, `mediadb`, `chatdb`), Redis, RabbitMQ (`messaging`), MinIO (9000/9001). `MediaPlatform.ServiceDefaults` provides OpenTelemetry, health checks, resilience and service discovery (`AddServiceDefaults()` / `MapDefaultEndpoints()`).

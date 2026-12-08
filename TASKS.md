@@ -16,6 +16,9 @@ Improvement backlog from the project review (2026-11-26). Ordered by priority.
   - It loads every `Like` row just to count them. Use `CountAsync` / `AnyAsync` instead.
 - [ ] **Rate-limit video uploads with `upload-policy`**
   - `/api/videos/upload` matches `videos-route` (`general-policy`). Add a more specific gateway route for it that uses `upload-policy`.
+- [ ] **Move `/api/auth/me` and `/api/auth/logout` out of `auth-policy`**
+  - Both match `auth-route` (`/api/auth/{**catch-all}`), whose `auth-policy` allows 10 req/min per IP. The frontend now calls `/me` on every page load (session restore), so about 10 reloads in a minute return 429: the user looks logged out, and login/register are blocked for the rest of the window.
+  - Fix: add more specific gateway routes for `/api/auth/me` and `/api/auth/logout` to `identity-cluster` with `general-policy` (or a new, looser policy), and keep `auth-policy` only for `login`/`register`. Check with a Postman/curl loop that `/me` no longer returns 429 after 10 calls.
 - [ ] **Smaller issues**
   - [ ] Every video is stored with content type `"video/mp4"`, whatever its real format. Check the format, or convert to MP4 with FFmpeg. (partly done: the client content type is now passed through, but not checked)
   - [x] The Azure Service Bus transport has no `UseMessageRetry`. Configure retry the same way on both transports. (done with the pipeline fix)
@@ -49,8 +52,8 @@ Improvement backlog from the project review (2026-11-26). Ordered by priority.
 ## 4. CI/CD
 
 - [x] Rename `frontend/dockerfile` to `frontend/Dockerfile`. Linux runners are case-sensitive.
-- [ ] Tag images with the commit SHA as well as `:latest`, so deployments can be traced and rolled back.
-- [ ] Add `dev` to the CI `push` / `pull_request` triggers.
+- [x] Tag images with the commit SHA as well as `:latest`, so deployments can be traced and rolled back. (CI already pushes `:<sha>`)
+- [x] Add `dev` to the CI `push` / `pull_request` triggers. (images are built there but pushed only from `master`)
 
 ## 5. Caching
 
