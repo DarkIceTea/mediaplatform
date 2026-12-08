@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { provideRouter, Router } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { Login } from './login';
 import { AuthService } from '../../services/auth.service';
 
@@ -88,7 +88,7 @@ describe('Login', () => {
 
     component.onSubmit();
 
-    expect(component.errorMessage).toBe('Invalid email or password');
+    expect(component.errorMessage()).toBe('Invalid email or password');
     expect(navigate).not.toHaveBeenCalled();
   });
 
@@ -103,10 +103,20 @@ describe('Login', () => {
     expect(el().querySelector('.error')?.textContent).toContain('Invalid email or password');
   });
 
-  // BUG: `errorMessage` is a plain field, the app is zoneless and Angular 22 components are
-  // OnPush by default. When the HTTP error arrives asynchronously (the real case), nothing marks
-  // the view dirty, so the message is not rendered until some later user interaction.
-  it.todo('renders the error message after an asynchronous login failure');
+  it('renders the error message after an asynchronous login failure', async () => {
+    // The real case: the HTTP error arrives after the submit event, outside any template event.
+    const failure = new Subject<never>();
+    auth.login.mockReturnValue(failure);
+
+    el().querySelector('form')!.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    expect(el().querySelector('.error')).toBeNull();
+
+    failure.error(new HttpErrorResponse({ status: 401, error: 'Invalid email or password' }));
+    await fixture.whenStable();
+
+    expect(el().querySelector('.error')?.textContent).toContain('Invalid email or password');
+  });
 
   it('joins validation errors on failed sign-up', () => {
     auth.register.mockReturnValue(
@@ -122,24 +132,24 @@ describe('Login', () => {
 
     component.onSubmit();
 
-    expect(component.errorMessage).toBe('Email is taken. Too short.');
+    expect(component.errorMessage()).toBe('Email is taken. Too short.');
   });
 
   it('falls back to a generic message for unreadable errors', () => {
     auth.login.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
     component.onSubmit();
-    expect(component.errorMessage).toBe('Login failed');
+    expect(component.errorMessage()).toBe('Login failed');
 
     auth.register.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
     component.isRegister = true;
     component.onSubmit();
-    expect(component.errorMessage).toBe('Sign up failed');
+    expect(component.errorMessage()).toBe('Sign up failed');
   });
 
   it('clears the previous error on a new submit', () => {
-    component.errorMessage = 'old error';
+    component.errorMessage.set('old error');
     auth.login.mockReturnValue(of({}));
     component.onSubmit();
-    expect(component.errorMessage).toBe('');
+    expect(component.errorMessage()).toBe('');
   });
 });

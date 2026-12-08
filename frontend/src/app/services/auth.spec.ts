@@ -33,10 +33,35 @@ describe('AuthService', () => {
     expect(service.isAuthenticated()).toBe(false);
   });
 
-  // Documents current behaviour: the constructor calls loadCurrentUser() without subscribing,
-  // so no /me request is made and the session is not restored after a page reload.
-  it('does not request /me on construction (constructor never subscribes)', () => {
+  it('does not request /me on construction (bootstrap calls restoreSession)', () => {
     http.expectNone(`${API}/me`);
+  });
+
+  it('restoreSession() GETs /me once and shares the answer', () => {
+    const results: (User | null)[] = [];
+    service.restoreSession().subscribe((u) => results.push(u));
+    service.restoreSession().subscribe((u) => results.push(u));
+
+    http.expectOne(`${API}/me`).flush(user);
+
+    expect(results).toEqual([user, user]);
+    expect(service.currentUser()).toEqual(user);
+
+    service.restoreSession().subscribe((u) => results.push(u));
+    http.expectNone(`${API}/me`);
+    expect(results).toEqual([user, user, user]);
+  });
+
+  it('restoreSession() resolves to null without erroring on 401', () => {
+    let result: User | null | undefined;
+    let error: unknown;
+    service.restoreSession().subscribe({ next: (u) => (result = u), error: (e) => (error = e) });
+
+    http.expectOne(`${API}/me`).flush(null, { status: 401, statusText: 'Unauthorized' });
+
+    expect(result).toBeNull();
+    expect(error).toBeUndefined();
+    expect(service.isAuthenticated()).toBe(false);
   });
 
   it('loadCurrentUser() GETs /me and stores the user', () => {
@@ -58,9 +83,10 @@ describe('AuthService', () => {
     expect(service.currentUser()).toBeNull();
   });
 
-  it('login() POSTs credentials, then loads the current user', () => {
+  it('login() POSTs credentials, then loads the current user before completing', () => {
     const credentials = { email: 'alice@example.com', password: 'Secret123!' };
-    service.login(credentials).subscribe();
+    let result: User | undefined;
+    service.login(credentials).subscribe((u) => (result = u));
 
     const login = http.expectOne(`${API}/login`);
     expect(login.request.method).toBe('POST');
@@ -68,8 +94,10 @@ describe('AuthService', () => {
     login.flush({ userName: 'alice', email: user.email, displayName: 'Alice' });
 
     expect(service.currentUser()).toBeNull();
+    expect(result).toBeUndefined();
     http.expectOne({ method: 'GET', url: `${API}/me` }).flush(user);
     expect(service.currentUser()).toEqual(user);
+    expect(result).toEqual(user);
   });
 
   it('login() does not load the user when the request fails', () => {
@@ -103,17 +131,35 @@ describe('AuthService', () => {
     expect(service.currentUser()).toEqual(user);
   });
 
-  it('logout() clears the user locally without calling the backend', () => {
+  it('logout() POSTs /logout, then clears the user', () => {
     service.currentUser.set(user);
     const removeItem = vi.spyOn(Storage.prototype, 'removeItem');
+    let completed = false;
 
-    service.logout();
+    service.logout().subscribe({ complete: () => (completed = true) });
+
+    const req = http.expectOne(`${API}/logout`);
+    expect(req.request.method).toBe('POST');
+    expect(service.currentUser()).toEqual(user);
+    req.flush(null);
 
     expect(service.currentUser()).toBeNull();
     expect(service.isAuthenticated()).toBe(false);
-    expect(removeItem).toHaveBeenCalledWith('token');
-    // No /api/auth/logout request: the HttpOnly cookie survives (see frontend/CLAUDE.md).
-    http.expectNone(`${API}/logout`);
+    expect(completed).toBe(true);
+    expect(removeItem).not.toHaveBeenCalled();
     removeItem.mockRestore();
+  });
+
+  it('logout() still clears the user when the request fails', () => {
+    service.currentUser.set(user);
+    let error: unknown;
+    let completed = false;
+
+    service.logout().subscribe({ error: (e) => (error = e), complete: () => (completed = true) });
+    http.expectOne(`${API}/logout`).flush(null, { status: 503, statusText: 'Unavailable' });
+
+    expect(error).toBeUndefined();
+    expect(completed).toBe(true);
+    expect(service.currentUser()).toBeNull();
   });
 });
