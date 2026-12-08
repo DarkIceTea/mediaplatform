@@ -11,7 +11,7 @@ Improvement backlog from the project review (2026-11-26). Ordered by priority.
 - [x] **Close the public `/api/auth/users` endpoint** (done: the gateway maps it to 404; Chat.Api still calls Identity.Api directly)
   - The gateway route `/api/auth/{**catch-all}` makes it public, so anyone can list all users.
   - Fix: block the path at the gateway, or protect it with an internal API key or a service-only auth policy (Chat.Api calls it server-to-server).
-- [ ] **Fix the view counter and like counting in `VideosController.GetVideoById`**
+- [x] **Fix the view counter and like counting in `VideosController.GetVideoById`** (done: `ExecuteUpdateAsync` + COUNT/EXISTS projection)
   - The read-modify-write of `ViewsCount++` loses views when requests arrive at the same time. Use `ExecuteUpdateAsync(s => s.SetProperty(v => v.ViewsCount, v => v.ViewsCount + 1))`.
   - It loads every `Like` row just to count them. Use `CountAsync` / `AnyAsync` instead.
 - [x] **Rate-limit video uploads with `upload-policy`** (done: `videos-upload-route`)

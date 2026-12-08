@@ -1,5 +1,8 @@
+using System.Data.Common;
 using System.Security.Claims;
 using MassTransit;
+using MediaPlatform.Media.Api.Data;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using MediaPlatform.Contracts.Search;
 using MediaPlatform.Media.Api.Controllers;
 using MediaPlatform.Media.Api.Entities;
@@ -7,6 +10,7 @@ using MediaPlatform.Media.Api.Messages;
 using MediaPlatform.Media.Api.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 
@@ -27,13 +31,13 @@ public class VideosControllerTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    private VideosController CreateController(Guid? userId = null)
+    private VideosController CreateController(Guid? userId = null, MediaDbContext? context = null)
     {
         var claims = userId is { } id
             ? new[] { new Claim(ClaimTypes.NameIdentifier, id.ToString()), new Claim(ClaimTypes.Name, "john"), new Claim("displayName", "John Doe") }
             : [];
 
-        return new VideosController(_db.CreateContext(), _sendProvider, _storage)
+        return new VideosController(context ?? _db.CreateContext(), _sendProvider, _storage)
         {
             ControllerContext = new ControllerContext
             {
@@ -121,6 +125,79 @@ public class VideosControllerTests : IDisposable
         Assert.Equal(2, liker.ViewsCount);
         Assert.True(liker.IsLiked);
         Assert.Equal(1, liker.LikesCount);
+    }
+
+    [Fact]
+    public async Task Get_by_id_increments_the_stored_count_and_counts_likes_in_the_database()
+    {
+        var video = SeedVideo();
+        using (var db = _db.CreateContext())
+        {
+            // A count written by other requests/replicas since any earlier read.
+            await db.Videos.Where(v => v.Id == video.Id).ExecuteUpdateAsync(
+                s => s.SetProperty(v => v.ViewsCount, 41), TestContext.Current.CancellationToken);
+            db.VideoLikes.AddRange(
+                new VideoLike { VideoId = video.Id, UserId = Guid.NewGuid() },
+                new VideoLike { VideoId = video.Id, UserId = Guid.NewGuid() });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var dto = Assert.IsType<VideoDto>(Assert.IsType<OkObjectResult>(await CreateController(_userId).GetVideoById(video.Id)).Value);
+
+        Assert.Equal(42, dto.ViewsCount);
+        Assert.Equal(2, dto.LikesCount);
+        Assert.False(dto.IsLiked); // liked by others, not by the current user
+        using var check = _db.CreateContext();
+        Assert.Equal(42, check.Videos.Single(v => v.Id == video.Id).ViewsCount);
+    }
+
+    [Fact]
+    public async Task Get_by_id_does_not_lose_a_view_counted_by_a_concurrent_request()
+    {
+        var video = SeedVideo();
+        // Another request counts its view just before this request writes its own.
+        // A read-modify-write would overwrite it with a stale value (1 instead of 2).
+        var concurrentView = new BeforeFirstVideoUpdate(() =>
+        {
+            using var other = _db.CreateContext();
+            other.Videos.Where(v => v.Id == video.Id)
+                .ExecuteUpdate(s => s.SetProperty(v => v.ViewsCount, v => v.ViewsCount + 1));
+        });
+        var options = new DbContextOptionsBuilder<MediaDbContext>()
+            .UseSqlite(_db.Connection).AddInterceptors(concurrentView).Options;
+
+        var dto = Assert.IsType<VideoDto>(Assert.IsType<OkObjectResult>(
+            await CreateController(context: new MediaDbContext(options)).GetVideoById(video.Id)).Value);
+
+        Assert.True(concurrentView.Fired);
+        Assert.Equal(2, dto.ViewsCount);
+        using var check = _db.CreateContext();
+        Assert.Equal(2, check.Videos.Single(v => v.Id == video.Id).ViewsCount);
+    }
+
+    /// <summary>Runs <paramref name="onUpdate"/> once, right before the first UPDATE of "Videos".</summary>
+    private sealed class BeforeFirstVideoUpdate(Action onUpdate) : DbCommandInterceptor
+    {
+        public bool Fired { get; private set; }
+
+        private void Check(DbCommand command)
+        {
+            if (Fired || !command.CommandText.Contains("UPDATE \"Videos\"", StringComparison.OrdinalIgnoreCase)) return;
+            Fired = true;
+            onUpdate();
+        }
+
+        public override InterceptionResult<int> NonQueryExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<int> result)
+        { Check(command); return result; }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        { Check(command); return ValueTask.FromResult(result); }
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+        { Check(command); return result; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        { Check(command); return ValueTask.FromResult(result); }
     }
 
     [Fact]

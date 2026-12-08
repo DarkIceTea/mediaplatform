@@ -46,24 +46,31 @@ public class VideosController : ControllerBase
         var currentUserIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
         Guid? currentUserId = currentUserIdStr != null ? Guid.Parse(currentUserIdStr) : null;
 
-        var video = await _context.Videos
-            .Include(v => v.Likes)
-            .FirstOrDefaultAsync(v => v.Id == id);
+        // Atomic increment in the database (UPDATE ... SET views = views + 1): a read-modify-write
+        // in memory loses views when requests for the same video arrive at the same time.
+        var updated = await _context.Videos
+            .Where(v => v.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(v => v.ViewsCount, v => v.ViewsCount + 1));
 
+        if (updated == 0) return NotFound("Video not found");
+
+        // One query: likes are counted and checked in SQL (COUNT / EXISTS), never loaded as rows.
+        var video = await _context.Videos
+            .AsNoTracking()
+            .Where(v => v.Id == id)
+            .Select(v => new VideoDto(
+                v.Id, v.Title, v.Description, v.VideoUrl, v.ThumbnailUrl,
+                v.DurationSeconds, v.ViewsCount, v.CreatedAt,
+                new AuthorDto(v.AuthorId, v.AuthorName, v.AuthorDisplayName),
+                v.Likes.Count(),
+                currentUserId != null && v.Likes.Any(l => l.UserId == currentUserId.Value)
+            ))
+            .FirstOrDefaultAsync();
+
+        // Deleted between the two statements.
         if (video == null) return NotFound("Video not found");
 
-        video.ViewsCount++;
-        await _context.SaveChangesAsync();
-
-        var isLiked = currentUserId != null && video.Likes.Any(l => l.UserId == currentUserId.Value);
-
-        return Ok(new VideoDto(
-            video.Id, video.Title, video.Description, video.VideoUrl, video.ThumbnailUrl,
-            video.DurationSeconds, video.ViewsCount, video.CreatedAt,
-            new AuthorDto(video.AuthorId, video.AuthorName, video.AuthorDisplayName),
-            video.Likes.Count,
-            isLiked
-        ));
+        return Ok(video);
     }
 
     [Authorize]
