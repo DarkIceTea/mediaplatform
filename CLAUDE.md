@@ -38,7 +38,7 @@ CORS lives only in the gateway: `http://localhost:4200` with credentials. The fr
 - **MassTransit packages stay on `8.*`.** v9+ requires a commercial license key.
 - **No MediatR**: v13+ requires a commercial license too. Validation runs through a global MVC filter instead.
 - **Production/k8s migrations run only through the k8s `Job`s** (`k8s/jobs/*-migration-job.yaml`), which start the service image with `--migrate`. Startup auto-migration is Development-only; never enable it for multi-replica production pods.
-- Angular needs **Node 22+**. Never use `node:20-alpine` in Dockerfiles (`frontend/dockerfile` currently uses `node:alpine`).
+- Angular needs **Node 22+**. Never use `node:20-alpine` in Dockerfiles (`frontend/Dockerfile` currently uses `node:alpine`).
 - k8s Jobs are immutable: `kubectl delete -f` them before re-applying.
 
 ## Key commands
@@ -59,6 +59,4 @@ kubectl apply -f backend/MediaPlatform/k8s/jobs/ # run migrations (delete old Jo
 
 ## Known gotchas
 - Hardcoded secrets: the JWT secret in `AppHost.cs`, and the MinIO credentials (`miniouser`/`miniopassword`) in `MinioStorageService.cs`.
-- CI references `frontend/Dockerfile`, but the file is `frontend/dockerfile` (case-sensitive on Linux runners).
-- `k8s/frontend.yaml` uses `imagePullPolicy: IfNotPresent` with a `:latest` tag, so new frontend images won't be pulled.
 - `/api/auth/users` is unauthenticated (Chat.Api calls it server-to-server).

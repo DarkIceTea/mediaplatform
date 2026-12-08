@@ -48,7 +48,7 @@ Improvement backlog from the project review (2026-11-26). Ordered by priority.
 
 ## 4. CI/CD
 
-- [ ] Rename `frontend/dockerfile` to `frontend/Dockerfile`. Linux runners are case-sensitive.
+- [x] Rename `frontend/dockerfile` to `frontend/Dockerfile`. Linux runners are case-sensitive.
 - [ ] Tag images with the commit SHA as well as `:latest`, so deployments can be traced and rolled back.
 - [ ] Add `dev` to the CI `push` / `pull_request` triggers.
 
