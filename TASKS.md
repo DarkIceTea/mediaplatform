@@ -14,7 +14,7 @@ Improvement backlog from the project review (2026-11-26). Ordered by priority.
 - [ ] **Fix the view counter and like counting in `VideosController.GetVideoById`**
   - The read-modify-write of `ViewsCount++` loses views when requests arrive at the same time. Use `ExecuteUpdateAsync(s => s.SetProperty(v => v.ViewsCount, v => v.ViewsCount + 1))`.
   - It loads every `Like` row just to count them. Use `CountAsync` / `AnyAsync` instead.
-- [ ] **Rate-limit video uploads with `upload-policy`**
+- [x] **Rate-limit video uploads with `upload-policy`** (done: `videos-upload-route`)
   - `/api/videos/upload` matches `videos-route` (`general-policy`). Add a more specific gateway route for it that uses `upload-policy`.
 - [x] **Move `/api/auth/me` and `/api/auth/logout` out of `auth-policy`** (done: `auth-me-route` / `auth-logout-route` on `general-policy`; Postman `RL Me is not limited by auth-policy`)
   - Both match `auth-route` (`/api/auth/{**catch-all}`), whose `auth-policy` allows 10 req/min per IP. The frontend now calls `/me` on every page load (session restore), so about 10 reloads in a minute return 429: the user looks logged out, and login/register are blocked for the rest of the window.

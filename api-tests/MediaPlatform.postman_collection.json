@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "MediaPlatform API",
-    "description": "End-to-end tests for my-media-platform through the YARP gateway.\n\nRun the whole collection in order (Collection Runner or `newman run`). Each run registers two fresh users and creates a post, comments, an image and a dummy video.\n\nAuth: the API reads the JWT from the `jwt` cookie only. Postman's cookie jar is disabled per request; the token is captured from Set-Cookie into the `jwt` collection variable and sent explicitly as `Cookie: jwt={{jwt}}`.\n\nRate limits: a collection pre-request script waits before /api/auth login/register (5/min, below the gateway limit of 10) and /api/media + /api/videos (3/min) calls so the run never trips a 429. A full run takes ~4-5 minutes. Set `respectRateLimits` to `false` to disable.",
+    "description": "End-to-end tests for my-media-platform through the YARP gateway.\n\nRun the whole collection in order (Collection Runner or `newman run`). Each run registers two fresh users and creates a post, comments, an image and a dummy video.\n\nAuth: the API reads the JWT from the `jwt` cookie only. Postman's cookie jar is disabled per request; the token is captured from Set-Cookie into the `jwt` collection variable and sent explicitly as `Cookie: jwt={{jwt}}`.\n\nRate limits: a collection pre-request script waits before /api/auth login/register (5/min, below the gateway limit of 10) and /api/media + /api/videos/upload (3/min) calls so the run never trips a 429. A full run takes ~4-5 minutes. Set `respectRateLimits` to `false` to disable.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "event": [
@@ -17,7 +17,7 @@
           "const policies = [",
           "  // /api/auth/me and /api/auth/logout have their own gateway routes on general-policy.",
           "  { key: 'rl_auth', prefixes: ['/api/auth'], except: ['/api/auth/me', '/api/auth/logout'], limit: 5, windowMs: 62000 },",
-          "  { key: 'rl_upload', prefixes: ['/api/media', '/api/videos'], limit: 3, windowMs: 62000 },",
+          "  { key: 'rl_upload', prefixes: ['/api/media', '/api/videos/upload'], limit: 3, windowMs: 62000 },",
           "];",
           "const reqPath = pm.request.url.getPath();",
           "const policy = policies.find(p =>",
@@ -1319,7 +1319,7 @@
     },
     {
       "name": "04 Media & Videos",
-      "description": "Media.Api /api/media and /api/videos. Gateway policy upload-policy: 3 req/min per IP shared by BOTH routes, so this folder is slow (the throttle waits).",
+      "description": "Media.Api /api/media and /api/videos. Gateway policy upload-policy: 3 req/min per IP shared by /api/media/* and /api/videos/upload, so uploads are slow (the throttle waits). Other /api/videos calls use general-policy.",
       "item": [
         {
           "name": "Upload image - unauthenticated",
