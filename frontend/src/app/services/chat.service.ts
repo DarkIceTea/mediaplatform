@@ -17,7 +17,9 @@ export class ChatService {
   activeUser = signal<ChatUser | null>(null);
 
   startConnection() {
-    if (this.hubConnection?.state === signalR.HubConnectionState.Connected) return;
+    // Reuse a hub that is connected, connecting or reconnecting; only a Disconnected one
+    // (e.g. a failed start) is replaced. Otherwise a second call during start() would open a second connection.
+    if (this.hubConnection && this.hubConnection.state !== signalR.HubConnectionState.Disconnected) return;
 
     this.hubConnection = new signalR.HubConnectionBuilder()
       .withUrl(`${this.gatewayUrl}/hubs/chat`, {
