@@ -44,15 +44,15 @@ For `dotnet ef migrations add`, Program.cs runs up to `Build()`, so set dummy en
 
 ## Gateway rate limiting
 Policies are defined in `MediaPlatform.Gateway/Program.cs` and assigned per route via `RateLimiterPolicy` in `appsettings.json`, partitioned by client IP and returning 429 with a JSON body:
-- `auth-policy`: sliding window, 10 req/min (auth routes)
-- `upload-policy`: fixed window, 3 req/min (uploads)
+- `auth-policy`: sliding window, 10 req/min (`/api/auth/*`: login, register). `/api/auth/users` is not proxied at all: the gateway maps it to 404.
+- `upload-policy`: fixed window, 3 req/min (`/api/media/*` and `/api/videos/upload`, one shared counter per IP; the rest of `/api/videos` is on `general-policy`)
 - `search-policy`: token bucket, 30 tokens, +5 per 5 s (`/api/search/*`; suggest is called while typing)
-- `general-policy`: token bucket (everything else)
+- `general-policy`: token bucket, 60 tokens, +10 per 10 s (everything else, including `/api/auth/me` and `/api/auth/logout`: the SPA calls `/me` on every page load, so they have their own, more specific routes and must not share the strict auth bucket)
 
 Rejections are logged as warnings (category `Gateway.RateLimiting`). Outside Development the gateway runs `UseForwardedHeaders` (`X-Forwarded-For`, `ForwardLimit = 1`, any proxy trusted) so partitions use the real client IP behind nginx-ingress, not the ingress pod IP. It is off in Development because there the gateway is exposed directly and the header would be client-controlled.
 
 ## Content.Api — Redis cache-aside
-`builder.AddRedisDistributedCache("redis")` + `Common/DistributedCacheExtensions.cs` (`GetRecordAsync` / `SetRecordAsync`, default 5 min absolute TTL). Reads check the cache, then fall back to the DB and populate the cache; writes invalidate keys. Feed keys look like `posts_feed_p{page}_s{size}` and single posts `post_{id}`. The feed is cached for 2 min. `CreatePost` only removes `posts_feed_p1_s10`, so other pages stay stale for up to 2 min.
+`builder.AddRedisDistributedCache("redis")` + `Common/DistributedCacheExtensions.cs` (`GetRecordAsync` / `SetRecordAsync`, default 5 min absolute TTL). Reads check the cache, then fall back to the DB and populate the cache; writes invalidate keys. Feed keys look like `posts_feed_p{page}_s{size}` and single posts `post_{id}`. The feed is cached for 2 min. `GetPostById` caches `post_{id}` for 2 min with `IsLiked = false` (the part every user shares) and reads `IsLiked` with a separate primary-key query per request; never put per-user fields into a shared cache entry. `ToggleLike` removes `post_{id}`. `CreatePost` only removes `posts_feed_p1_s10`, so other pages stay stale for up to 2 min.
 
 ## Chat.Api — SignalR with Redis backplane
 `AddSignalR().AddStackExchangeRedis(...)` lets hub messages reach users connected to any replica. Hub `/hubs/chat`: `SendMessage(receiverId, content)` → `ReceiveMessage` (receiver) / `MessageSent` (sender). The user list comes from Identity.Api over HTTP (`http://identity-api`).

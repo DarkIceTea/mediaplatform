@@ -60,30 +60,37 @@ public class PostsController : ControllerBase
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> GetPostById(Guid id)
     {
+        // The cache holds only the part every user shares (IsLiked is always false there).
+        // IsLiked is per-user, so it is read separately and never cached.
         var cacheKey = $"post_{id}";
 
-        var cachedPost = await _cache.GetRecordAsync<PostDto>(cacheKey);
-        if (cachedPost != null)
+        var post = await _cache.GetRecordAsync<PostDto>(cacheKey);
+        if (post == null)
         {
-            return Ok(cachedPost);
+            post = await _context.Posts
+                .AsNoTracking()
+                .Where(p => p.Id == id)
+                .Select(p => new PostDto(
+                    p.Id, p.Title, p.Content, p.CoverImageUrl, p.CreatedAt,
+                    new AuthorDto(p.AuthorId, p.AuthorName, p.AuthorDisplayName),
+                    p.Likes.Count,
+                    false
+                ))
+                .FirstOrDefaultAsync();
+
+            if (post == null) return NotFound("Post not found");
+
+            await _cache.SetRecordAsync(cacheKey, post, TimeSpan.FromMinutes(2));
         }
 
         var currentUserIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        Guid? currentUserId = currentUserIdStr != null ? Guid.Parse(currentUserIdStr) : null;
+        if (currentUserIdStr == null) return Ok(post);
 
-        var post = await _context.Posts
-            .AsNoTracking()
-            .Where(p => p.Id == id)
-            .Select(p => new PostDto(
-                p.Id, p.Title, p.Content, p.CoverImageUrl, p.CreatedAt,
-                new AuthorDto(p.AuthorId, p.AuthorName, p.AuthorDisplayName),
-                p.Likes.Count,
-                currentUserId != null && p.Likes.Any(l => l.UserId == currentUserId.Value)
-            ))
-            .FirstOrDefaultAsync();
+        var currentUserId = Guid.Parse(currentUserIdStr);
+        var isLiked = await _context.PostLikes
+            .AnyAsync(l => l.PostId == id && l.UserId == currentUserId);
 
-        if (post == null) return NotFound("Post not found");
-        return Ok(post);
+        return Ok(post with { IsLiked = isLiked });
     }
 
     [Authorize]

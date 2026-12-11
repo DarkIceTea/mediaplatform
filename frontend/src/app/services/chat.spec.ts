@@ -27,6 +27,8 @@ vi.mock('@microsoft/signalr', () => ({
     Disconnected: 'Disconnected',
     Connecting: 'Connecting',
     Connected: 'Connected',
+    Disconnecting: 'Disconnecting',
+    Reconnecting: 'Reconnecting',
   },
   HubConnectionBuilder: vi.fn(function () {
     return hub.builder;
@@ -100,6 +102,26 @@ describe('ChatService', () => {
 
       expect(builder.build).toHaveBeenCalledTimes(1);
       expect(connection.start).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['Connecting', 'Reconnecting'])('does not open a second hub while %s', (state) => {
+      service.startConnection();
+      connection.state = state;
+
+      service.startConnection();
+
+      expect(builder.build).toHaveBeenCalledTimes(1);
+      expect(connection.start).toHaveBeenCalledTimes(1);
+    });
+
+    it('replaces a hub that ended up Disconnected (e.g. a failed start)', () => {
+      service.startConnection();
+      connection.state = 'Disconnected';
+
+      service.startConnection();
+
+      expect(builder.build).toHaveBeenCalledTimes(2);
+      expect(connection.start).toHaveBeenCalledTimes(2);
     });
 
     it('logs (and swallows) start errors', async () => {

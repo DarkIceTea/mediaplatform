@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "MediaPlatform API",
-    "description": "End-to-end tests for my-media-platform through the YARP gateway.\n\nRun the whole collection in order (Collection Runner or `newman run`). Each run registers two fresh users and creates a post, comments, an image and a dummy video.\n\nAuth: the API reads the JWT from the `jwt` cookie only. Postman's cookie jar is disabled per request; the token is captured from Set-Cookie into the `jwt` collection variable and sent explicitly as `Cookie: jwt={{jwt}}`.\n\nRate limits: a collection pre-request script waits before /api/auth (5/min) and /api/media + /api/videos (3/min) calls so the run never trips a 429. A full run takes ~4-5 minutes. Set `respectRateLimits` to `false` to disable.",
+    "description": "End-to-end tests for my-media-platform through the YARP gateway.\n\nRun the whole collection in order (Collection Runner or `newman run`). Each run registers two fresh users and creates a post, comments, an image and a dummy video.\n\nAuth: the API reads the JWT from the `jwt` cookie only. Postman's cookie jar is disabled per request; the token is captured from Set-Cookie into the `jwt` collection variable and sent explicitly as `Cookie: jwt={{jwt}}`.\n\nRate limits: a collection pre-request script waits before /api/auth login/register (5/min, below the gateway limit of 10) and /api/media + /api/videos/upload (3/min) calls so the run never trips a 429. A full run takes ~4-5 minutes. Set `respectRateLimits` to `false` to disable.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "event": [
@@ -15,11 +15,13 @@
           "// Disable with respectRateLimits=false (e.g. after raising limits locally).",
           "// Requests whose name starts with \"RL \" deliberately bypass it.",
           "const policies = [",
-          "  { key: 'rl_auth', prefixes: ['/api/auth'], limit: 5, windowMs: 62000 },",
-          "  { key: 'rl_upload', prefixes: ['/api/media', '/api/videos'], limit: 3, windowMs: 62000 },",
+          "  // /api/auth/me and /api/auth/logout have their own gateway routes on general-policy.",
+          "  { key: 'rl_auth', prefixes: ['/api/auth'], except: ['/api/auth/me', '/api/auth/logout'], limit: 5, windowMs: 62000 },",
+          "  { key: 'rl_upload', prefixes: ['/api/media', '/api/videos/upload'], limit: 3, windowMs: 62000 },",
           "];",
           "const reqPath = pm.request.url.getPath();",
-          "const policy = policies.find(p => p.prefixes.some(pre => reqPath.startsWith(pre)));",
+          "const policy = policies.find(p =>",
+          "  p.prefixes.some(pre => reqPath.startsWith(pre)) && !(p.except || []).includes(reqPath));",
           "if (policy) {",
           "  const now = Date.now();",
           "  let stamps = [];",
@@ -134,7 +136,7 @@
     },
     {
       "name": "01 Identity",
-      "description": "Identity.Api via /api/auth/*. Gateway policy auth-policy: 5 req/min per IP (sliding).",
+      "description": "Identity.Api via /api/auth/*. Gateway policy auth-policy: 10 req/min per IP (sliding) for login/register; /me and /logout use general-policy; /users is blocked at the gateway (404).",
       "item": [
         {
           "name": "Me - unauthenticated",
@@ -563,26 +565,19 @@
           }
         },
         {
-          "name": "Users",
+          "name": "Users - blocked at gateway",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status 200', () => pm.response.to.have.status(200));",
-                  "const users = pm.response.json();",
-                  "const a = users.find(u => u.userName === pm.collectionVariables.get('userNameA'));",
-                  "const b = users.find(u => u.userName === pm.collectionVariables.get('userNameB'));",
-                  "pm.test('contains both test users', () => {",
-                  "  pm.expect(a, 'user A').to.exist;",
-                  "  pm.expect(b, 'user B').to.exist;",
-                  "  pm.expect(a.id).to.eql(pm.collectionVariables.get('userIdA'));",
-                  "});",
-                  "pm.test('exposes only id, userName, displayName', () => {",
-                  "  users.forEach(u => pm.expect(Object.keys(u)).to.have.members(['id', 'userName', 'displayName']));",
-                  "});",
-                  "if (b) pm.collectionVariables.set('userIdB', b.id);"
+                  "// Identity.Api lists every user without auth because Chat.Api calls it server-to-server.",
+                  "// The gateway must never proxy it (MediaPlatform.Gateway/Program.cs).",
+                  "pm.test(\"status 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"does not leak the user list\", () => {",
+                  "  pm.expect(pm.response.text()).to.not.include(pm.collectionVariables.get(\"userNameA\"));",
+                  "});"
                 ]
               }
             }
@@ -1324,7 +1319,7 @@
     },
     {
       "name": "04 Media & Videos",
-      "description": "Media.Api /api/media and /api/videos. Gateway policy upload-policy: 3 req/min per IP shared by BOTH routes, so this folder is slow (the throttle waits).",
+      "description": "Media.Api /api/media and /api/videos. Gateway policy upload-policy: 3 req/min per IP shared by /api/media/* and /api/videos/upload, so uploads are slow (the throttle waits). Other /api/videos calls use general-policy.",
       "item": [
         {
           "name": "Upload image - unauthenticated",
@@ -1830,10 +1825,16 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status 200', () => pm.response.to.have.status(200));",
-                  "const ids = pm.response.json().map(u => u.id);",
-                  "pm.test('includes user B', () => pm.expect(ids).to.include(pm.collectionVariables.get('userIdB')));",
-                  "pm.test('excludes current user', () => pm.expect(ids).to.not.include(pm.collectionVariables.get('userIdA')));"
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const users = pm.response.json();",
+                  "const b = users.find(u => u.userName === pm.collectionVariables.get(\"userNameB\"));",
+                  "pm.test(\"includes user B\", () => pm.expect(b, \"user B\").to.exist);",
+                  "pm.test(\"excludes current user\", () => pm.expect(users.map(u => u.id)).to.not.include(pm.collectionVariables.get(\"userIdA\")));",
+                  "pm.test(\"exposes only id, userName, displayName\", () => {",
+                  "  users.forEach(u => pm.expect(Object.keys(u)).to.have.members([\"id\", \"userName\", \"displayName\"]));",
+                  "});",
+                  "// /api/auth/users is not public, so user B id comes from here (used by \"Messages with user B\").",
+                  "if (b) pm.collectionVariables.set(\"userIdB\", b.id);"
                 ]
               }
             }
@@ -2305,7 +2306,7 @@
     },
     {
       "name": "08 Rate limiting",
-      "description": "Deliberately exceeds auth-policy (5/min) until the gateway answers 429. Runner only (uses setNextRequest). Leaves /api/auth blocked for ~1 minute.",
+      "description": "Deliberately exceeds auth-policy (10/min) with failed logins until the gateway answers 429, then checks that /api/auth/me (general-policy) is still served. Runner only (uses setNextRequest). Leaves login/register blocked for ~1 minute.",
       "item": [
         {
           "name": "RL Burst auth until 429",
@@ -2319,18 +2320,68 @@
                   "const next = (name) => (pm.execution && pm.execution.setNextRequest) ? pm.execution.setNextRequest(name) : postman.setNextRequest(name);",
                   "if (pm.response.code === 429) {",
                   "  pm.collectionVariables.unset('rlAttempt');",
-                  "  pm.test('gateway returns 429 after limit (attempt ' + attempt + ')', () => pm.expect(attempt).to.be.at.most(6));",
+                  "  pm.test('gateway returns 429 after limit (attempt ' + attempt + ')', () => pm.expect(attempt).to.be.at.most(11));",
                   "  pm.test('429 body is JSON with status', () => {",
                   "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json');",
                   "    pm.expect(pm.response.json().status).to.eql(429);",
                   "  });",
-                  "} else if (attempt < 10) {",
+                  "} else if (attempt < 15) {",
                   "  pm.collectionVariables.set('rlAttempt', attempt);",
                   "  next(pm.info.requestName);",
                   "} else {",
                   "  pm.collectionVariables.unset('rlAttempt');",
-                  "  pm.test('gateway should return 429 within 10 requests', () => pm.expect.fail('no 429 after ' + attempt + ' requests'));",
+                  "  pm.test('gateway should return 429 within 11 requests', () => pm.expect.fail('no 429 after ' + attempt + ' requests'));",
                   "}"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{emailA}}\",\n  \"password\": \"wrong-password\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "RL Me is not limited by auth-policy",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Runs right after the burst, while auth-policy is exhausted for this IP.",
+                  "// /api/auth/me has its own gateway route on general-policy, so it must not answer 429.",
+                  "pm.test(\"/me is not rate limited while auth-policy is exhausted\", () => pm.expect(pm.response.code).to.not.eql(429));",
+                  "pm.test(\"anonymous /me returns 401\", () => pm.response.to.have.status(401));"
                 ]
               }
             }
@@ -2342,14 +2393,14 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/auth/users",
+              "raw": "{{baseUrl}}/api/auth/me",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
                 "auth",
-                "users"
+                "me"
               ]
             },
             "description": ""

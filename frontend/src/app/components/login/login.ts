@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
@@ -20,17 +20,17 @@ export class Login {
   password = 'Password123!';
   userName = 'testuser';
   displayName = 'Test User';
-  errorMessage = '';
+  errorMessage = signal('');
 
   onSubmit() {
-    this.errorMessage = '';
+    this.errorMessage.set('');
     const action$ = this.isRegister
       ? this.authService.register({ userName: this.userName, email: this.email, displayName: this.displayName, password: this.password })
       : this.authService.login({ email: this.email, password: this.password });
 
     action$.subscribe({
       next: () => this.router.navigate(['/posts']),
-      error: (err) => this.errorMessage = getErrorMessage(err, this.isRegister ? 'Sign up failed' : 'Login failed')
+      error: (err) => this.errorMessage.set(getErrorMessage(err, this.isRegister ? 'Sign up failed' : 'Login failed'))
     });
   }
 }

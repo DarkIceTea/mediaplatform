@@ -1,3 +1,4 @@
+import { of } from 'rxjs';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { computed, signal } from '@angular/core';
 import { provideRouter, Router } from '@angular/router';
@@ -8,7 +9,10 @@ import { User } from '../../models/auth.models';
 describe('Navbar', () => {
   let fixture: ComponentFixture<Navbar>;
   const currentUser = signal<User | null>(null);
-  const logout = vi.fn(() => currentUser.set(null));
+  const logout = vi.fn(() => {
+    currentUser.set(null);
+    return of(undefined);
+  });
 
   const el = () => fixture.nativeElement as HTMLElement;
   const links = () => [...el().querySelectorAll('a')].map((a) => a.getAttribute('href'));

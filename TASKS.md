@@ -8,14 +8,17 @@ Improvement backlog from the project review (2026-11-26). Ordered by priority.
   - `VideosController.UploadVideo` saves the upload to a local temp file and sends its path in `VideoUploadedEvent`. This breaks with more than one replica, a separate worker, or a pod restart.
   - `ProcessVideoConsumer` deletes the temp file and saves `Failed` in `finally` on the first error, so the RabbitMQ retries (3 × 5s) can never succeed.
   - Fix: stream the upload to MinIO under a staging key (e.g. `raw/{videoId}`) and send that key in the message. The consumer downloads it, processes it, then deletes it. Only delete or mark `Failed` on the last retry (`context.GetRetryAttempt()`).
-- [ ] **Close the public `/api/auth/users` endpoint**
+- [x] **Close the public `/api/auth/users` endpoint** (done: the gateway maps it to 404; Chat.Api still calls Identity.Api directly)
   - The gateway route `/api/auth/{**catch-all}` makes it public, so anyone can list all users.
   - Fix: block the path at the gateway, or protect it with an internal API key or a service-only auth policy (Chat.Api calls it server-to-server).
-- [ ] **Fix the view counter and like counting in `VideosController.GetVideoById`**
+- [x] **Fix the view counter and like counting in `VideosController.GetVideoById`** (done: `ExecuteUpdateAsync` + COUNT/EXISTS projection)
   - The read-modify-write of `ViewsCount++` loses views when requests arrive at the same time. Use `ExecuteUpdateAsync(s => s.SetProperty(v => v.ViewsCount, v => v.ViewsCount + 1))`.
   - It loads every `Like` row just to count them. Use `CountAsync` / `AnyAsync` instead.
-- [ ] **Rate-limit video uploads with `upload-policy`**
+- [x] **Rate-limit video uploads with `upload-policy`** (done: `videos-upload-route`)
   - `/api/videos/upload` matches `videos-route` (`general-policy`). Add a more specific gateway route for it that uses `upload-policy`.
+- [x] **Move `/api/auth/me` and `/api/auth/logout` out of `auth-policy`** (done: `auth-me-route` / `auth-logout-route` on `general-policy`; Postman `RL Me is not limited by auth-policy`)
+  - Both match `auth-route` (`/api/auth/{**catch-all}`), whose `auth-policy` allows 10 req/min per IP. The frontend now calls `/me` on every page load (session restore), so about 10 reloads in a minute return 429: the user looks logged out, and login/register are blocked for the rest of the window.
+  - Fix: add more specific gateway routes for `/api/auth/me` and `/api/auth/logout` to `identity-cluster` with `general-policy` (or a new, looser policy), and keep `auth-policy` only for `login`/`register`. Check with a Postman/curl loop that `/me` no longer returns 429 after 10 calls.
 - [ ] **Smaller issues**
   - [ ] Every video is stored with content type `"video/mp4"`, whatever its real format. Check the format, or convert to MP4 with FFmpeg. (partly done: the client content type is now passed through, but not checked)
   - [x] The Azure Service Bus transport has no `UseMessageRetry`. Configure retry the same way on both transports. (done with the pipeline fix)
@@ -49,8 +52,8 @@ Improvement backlog from the project review (2026-11-26). Ordered by priority.
 ## 4. CI/CD
 
 - [x] Rename `frontend/dockerfile` to `frontend/Dockerfile`. Linux runners are case-sensitive.
-- [ ] Tag images with the commit SHA as well as `:latest`, so deployments can be traced and rolled back.
-- [ ] Add `dev` to the CI `push` / `pull_request` triggers.
+- [x] Tag images with the commit SHA as well as `:latest`, so deployments can be traced and rolled back. (CI already pushes `:<sha>`)
+- [x] Add `dev` to the CI `push` / `pull_request` triggers. (images are built there but pushed only from `master`)
 
 ## 5. Caching
 

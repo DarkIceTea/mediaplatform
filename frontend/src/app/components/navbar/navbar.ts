@@ -16,7 +16,6 @@ export class Navbar {
   private router = inject(Router);
 
   onLogout() {
-    this.authService.logout();
-    this.router.navigate(['/login']);
+    this.authService.logout().subscribe(() => this.router.navigate(['/login']));
   }
 }

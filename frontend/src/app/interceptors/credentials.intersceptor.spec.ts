@@ -62,8 +62,10 @@ describe('credentialsInterceptor in appConfig', () => {
     });
     const http = TestBed.inject(HttpTestingController);
 
-    TestBed.inject(HttpClient).get('http://localhost:5000/api/auth/me').subscribe();
+    TestBed.inject(HttpClient).get('http://localhost:5000/api/posts').subscribe();
 
+    expect(http.expectOne('http://localhost:5000/api/posts').request.withCredentials).toBe(true);
+    // The app initializer restores the session on bootstrap; it must send the cookie too.
     expect(http.expectOne('http://localhost:5000/api/auth/me').request.withCredentials).toBe(true);
     http.verify();
   });

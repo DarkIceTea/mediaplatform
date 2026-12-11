@@ -1,6 +1,6 @@
 // src/app/services/comment.service.ts
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { CommentItem, CreateCommentRequest } from '../models/comment.models';
 
 @Injectable({
@@ -14,9 +14,12 @@ export class CommentService {
     return this.http.get<CommentItem[]>(`${this.apiUrl}?postId=${postId}`);
   }
 
+  // Filters by postId if given, otherwise by videoId; never sends a literal "undefined".
   getComments(target: { postId?: string; videoId?: string }) {
-    const param = target.postId ? `postId=${target.postId}` : `videoId=${target.videoId}`;
-    return this.http.get<CommentItem[]>(`${this.apiUrl}?${param}`);
+    let params = new HttpParams();
+    if (target.postId) params = params.set('postId', target.postId);
+    else if (target.videoId) params = params.set('videoId', target.videoId);
+    return this.http.get<CommentItem[]>(this.apiUrl, { params });
   }
 
   createComment(request: CreateCommentRequest) {

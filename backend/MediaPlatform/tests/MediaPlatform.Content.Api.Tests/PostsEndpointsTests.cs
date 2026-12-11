@@ -154,6 +154,42 @@ public class PostsEndpointsTests : IClassFixture<ContentApiFactory>, IAsyncLifet
     }
 
     [Fact]
+    public async Task Cached_post_never_leaks_another_users_like()
+    {
+        var postId = await CreatePostAsync();
+        var reader = TestUser.Create("reader");
+        var readerClient = _factory.CreateClientFor(reader);
+        await readerClient.PostAsync($"/api/posts/{postId}/like", null, Ct);
+
+        // The reader's request fills the cache; the others must still get their own IsLiked.
+        var asReader = await readerClient.GetFromJsonAsync<PostDto>($"/api/posts/{postId}", Ct);
+        var redis = _factory.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
+        Assert.True(await redis.KeyExistsAsync($"post_{postId}"));
+
+        var asAuthor = await _authorClient.GetFromJsonAsync<PostDto>($"/api/posts/{postId}", Ct);
+        var asAnonymous = await _factory.CreateAnonymousClient().GetFromJsonAsync<PostDto>($"/api/posts/{postId}", Ct);
+
+        Assert.True(asReader!.IsLiked);
+        Assert.False(asAuthor!.IsLiked);
+        Assert.False(asAnonymous!.IsLiked);
+        Assert.Equal(1, asAnonymous.LikesCount);
+    }
+
+    [Fact]
+    public async Task Like_invalidates_the_cached_post()
+    {
+        var postId = await CreatePostAsync();
+        var before = await _authorClient.GetFromJsonAsync<PostDto>($"/api/posts/{postId}", Ct);
+        Assert.Equal(0, before!.LikesCount);
+
+        await _authorClient.PostAsync($"/api/posts/{postId}/like", null, Ct);
+
+        var after = await _authorClient.GetFromJsonAsync<PostDto>($"/api/posts/{postId}", Ct);
+        Assert.Equal(1, after!.LikesCount);
+        Assert.True(after.IsLiked);
+    }
+
+    [Fact]
     public async Task Like_on_unknown_post_returns_404()
     {
         var response = await _authorClient.PostAsync($"/api/posts/{Guid.NewGuid()}/like", null, Ct);

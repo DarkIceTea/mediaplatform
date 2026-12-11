@@ -1,8 +1,8 @@
 <div class="auth-card">
   <h2>{{ isRegister ? 'Sign up' : 'Log in to your account' }}</h2>
 
-  @if (errorMessage) {
-    <div class="error">{{ errorMessage }}</div>
+  @if (errorMessage()) {
+    <div class="error">{{ errorMessage() }}</div>
   }
 
   <form (submit)="onSubmit()">

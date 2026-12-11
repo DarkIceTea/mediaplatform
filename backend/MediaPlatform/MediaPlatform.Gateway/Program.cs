@@ -129,6 +129,11 @@ app.UseCors("AllowAngular");
 
 app.UseRateLimiter();
 
+// Internal-only Identity.Api endpoint: it lists every user without authentication, because
+// Chat.Api calls it server-to-server (http://identity-api, never through the gateway).
+// Its literal route wins over YARP's /api/auth/{**catch-all}, so it is never proxied. Any method.
+app.Map("/api/auth/users", () => Results.NotFound());
+
 app.MapReverseProxy();
 
 app.Run();
