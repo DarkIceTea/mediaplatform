@@ -2,18 +2,18 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Social media platform: blog posts + comments + likes, video upload/streaming, 1:1 real-time chat.
+Social media platform: blog posts + comments + likes, video upload/streaming, 1:1 real-time chat, full-text search.
 Layer-specific notes live in `backend/MediaPlatform/CLAUDE.md` and `frontend/CLAUDE.md`.
 
 ## Layout
-- `backend/MediaPlatform/` — .NET microservices, `MediaPlatform.sln` (7 service projects + `tests/`). `MediaPlatform.Api`, `.Core`, `.Infrastructure` are leftover monolith folders (only `bin/obj`, not in the sln) — ignore.
+- `backend/MediaPlatform/` — .NET microservices, `MediaPlatform.sln` (6 services + AppHost, ServiceDefaults, Contracts + `tests/`). `MediaPlatform.Api`, `.Core`, `.Infrastructure` are leftover monolith folders (only `bin/obj`, not in the sln) — ignore.
 - `backend/MediaPlatform/k8s/` — Kustomize manifests (namespace `mediaplatform`); migration Jobs in `k8s/jobs/`.
 - `frontend/` — Angular 22 SPA.
 - `api-tests/` — Postman collection + local environment.
 - `.github/workflows/ci-cd.yml` — build + test backend (Release) and frontend (production), validate `kubectl kustomize`, build all Docker images. Runs on push/PR to `master` and `dev`; images are pushed to `ghcr.io/darkicetea/mediaplatform-<service>` (`:latest` + `:<sha>`) only on a push to `master`, never from `dev` or PRs.
 
 ## Architecture & service map
-Local orchestration: .NET Aspire. `MediaPlatform.AppHost/AppHost.cs` starts every service plus infra: one Postgres container (`identitydb`, `blogdb`, `mediadb`, `chatdb`), Redis, RabbitMQ (`messaging`), MinIO (9000/9001). `MediaPlatform.ServiceDefaults` provides OpenTelemetry, health checks, resilience and service discovery (`AddServiceDefaults()` / `MapDefaultEndpoints()`).
+Local orchestration: .NET Aspire. `MediaPlatform.AppHost/AppHost.cs` starts every service plus infra: one Postgres container (`identitydb`, `blogdb`, `mediadb`, `chatdb`), Redis, RabbitMQ (`messaging`), Elasticsearch, MinIO (9000/9001). `MediaPlatform.Contracts` holds the message types shared between services. `MediaPlatform.ServiceDefaults` provides OpenTelemetry, health checks, resilience and service discovery (`AddServiceDefaults()` / `MapDefaultEndpoints()`).
 
 | Service | Routes (via gateway) | Store |
 |---|---|---|
@@ -22,6 +22,7 @@ Local orchestration: .NET Aspire. `MediaPlatform.AppHost/AppHost.cs` starts ever
 | `Content.Api` | `/api/posts`, `/api/comments` | `blogdb` + Redis cache |
 | `Media.Api` | `/api/videos`, `/api/media/upload-image` | `mediadb` + MinIO + MassTransit |
 | `Chat.Api` | `/api/chats/*`, SignalR `/hubs/chat` | `chatdb` + Redis backplane |
+| `Search.Api` | `/api/search`, `/api/search/suggest` | Elasticsearch (read model) |
 
 CORS lives only in the gateway: `http://localhost:4200` with credentials. The frontend hardcodes `http://localhost:5000` as the gateway URL.
 
@@ -30,6 +31,7 @@ CORS lives only in the gateway: `http://localhost:4200` with credentials. The fr
 - **JWT settings are injected centrally** by AppHost as env vars `JwtSettings__Secret`, `JwtSettings__Issuer`, `JwtSettings__Audience` (in k8s, through each service's `secretGenerator`, which reads a gitignored `.<service>.secrets` file).
 - **Inter-service calls use Aspire service discovery names** (`http://identity-api`, etc.), both in gateway destinations and in `HttpClient` base addresses (Chat.Api → Identity.Api).
 - **Database per service**, no cross-service foreign keys: author data (`AuthorId`, `AuthorName`, `AuthorDisplayName`) is copied onto rows from JWT claims.
+- **Messaging = *send* to queues, never publish** (MassTransit 8, RabbitMQ locally, Azure Service Bus Basic has no topics). Content/Media/Identity send `...Indexed` messages to `search-indexing` through the EF Core transactional outbox: Send **before** `SaveChangesAsync`. Details in `backend/MediaPlatform/CLAUDE.md`.
 - **New public endpoint/service**: add a gateway route + cluster (+ `RateLimiterPolicy`) and `.WithReference(...)` in AppHost; for a new service, also add a Dockerfile, a k8s folder + kustomization entry, a migration Job and a CI matrix entry.
 - **Request validation**: add a FluentValidation validator for each new request DTO in `<Service>/Validation/`; a new service calls `builder.Services.AddRequestValidation(typeof(Program).Assembly)` in `Program.cs`. Details in `backend/MediaPlatform/CLAUDE.md`.
 
@@ -49,12 +51,12 @@ cd frontend && npm start                          # http://localhost:4200
 
 # Build / test
 dotnet build backend/MediaPlatform/MediaPlatform.sln
-cd backend/MediaPlatform && dotnet test          # xUnit; needs Docker running (Testcontainers)
+cd backend/MediaPlatform && dotnet test          # xUnit; needs Docker running (Testcontainers: Postgres, Redis, Elasticsearch)
 cd frontend && npm test -- --watch=false         # Vitest via ng test
 
 # Kubernetes
 kubectl apply -k backend/MediaPlatform/k8s       # all workloads (does NOT include jobs/)
-kubectl apply -f backend/MediaPlatform/k8s/jobs/ # run migrations (delete old Jobs first)
+kubectl apply -f backend/MediaPlatform/k8s/jobs/ # migrations + search index init (delete old Jobs first)
 ```
 
 ## Known gotchas
